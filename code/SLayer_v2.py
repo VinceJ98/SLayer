@@ -27,6 +27,10 @@ fade_times_default=(2,2,5)
 def bezier(x):
     return x * x * (3.0 - 2.0 * x)
 
+sampling_rate=48000 # 48kHz
+chunk_size=5*1024
+chunk_len=chunk_size/sampling_rate # length of an audio chunk in s
+
 def read_mp3(path, create_lp=True,max_minutes=10, rand_strt_pt=False, equalize=True, normalize=False):
     # passing strt_pt=-1 will generate a random starting point
     def _read_file(path,max_minutes,strt_pt=0):
@@ -105,6 +109,32 @@ def crossfade_loop(data, blending_pts):
     # remove the first part that was just added at the end
     return data[blending_pts:]
 
+
+def interpret_state(sound):
+    if sound["force_vol_main"]==0.0:
+        if sound["vol_main"]==0.0:
+            main_state="paused"
+        else:
+            main_state="playing"
+    else:
+        if sound["force_vol_main"]<0.0:
+            main_state="pausing"
+        else:
+            main_state="playing"
+
+    if sound["force_vol_lp"]==0.0:
+        if sound["vol_lp"]==0.0:
+            lp_state="inactive"
+        else:
+            lp_state="active"
+    else:
+        if sound["force_vol_lp"]<0.0:
+            lp_state="deactivating"
+        else:
+            lp_state="activating"
+
+    return {"main":main_state,"lp":lp_state}
+
 class SoundMixer:
     def callback(self,in_data, frame_count, time_info, status):
         #data=sound.readframes(frame_count)
@@ -117,6 +147,8 @@ class SoundMixer:
         self.info=info
         self.running_idx=0
         self.fade_time,self.fade_time_fx,self.crossfade_time=fade_times
+        self.fade_speed=1/self.fade_time
+        self.fade_speed_fx=1/self.fade_time_fx
         self.kill_idx=[]
         self.kill_confirmed=[]
 
@@ -130,37 +162,43 @@ class SoundMixer:
                         rate=self.info["rate"],
                         output=True,
                         stream_callback=self.callback,
-                        frames_per_buffer=1024*5)
+                        frames_per_buffer=self.info["chunk_size"])
         # start the stream (4)
         self.stream.start_stream()
         
+        def update_effects_task(obj,frequency):
+            step_len=1/frequency
+            while obj.update_effects_active:
+                obj.update_effects(step_len)
+                time.sleep(step_len)
+
+        self.update_effects_active=True
+        self.update_effects_thr=Thread(target=update_effects_task,args=(self,10))
+        self.update_effects_thr.start()
+
     def toggle_play(self,idx):
-        if self.sounds[idx]["blend_vol"]>0.0:
-            self.blend_values(idx,0.0,"blend_vol",self.fade_time)
-        else:
-            self.blend_values(idx,1.0,"blend_vol",self.fade_time)
+        self.sounds[idx]["force_vol_main"]=(-self.fade_speed if self.sounds[idx]["vol_main"]>0.0 else self.fade_speed)
+
     def toggle_lp(self,idx):
         # dont allow lp_toggle if there is no lp_data
         if type(self.sounds[idx]["data_lp"]) is np.ndarray:
-            if self.sounds[idx]["lp_blend"]>0.5:
-                self.blend_values(idx,0.0,"lp_blend",self.fade_time_fx)
-            else:
-                self.blend_values(idx,1.0,"lp_blend",self.fade_time_fx)
+            self.sounds[idx]["force_vol_lp"]=(-self.fade_speed_fx if self.sounds[idx]["vol_lp"]>0.0 else self.fade_speed_fx)
+            
     def set_volume(self,idx,vol):
-        self.sounds[idx]["vol"]=vol
+        self.sounds[idx]["vol_global"]=vol
     def set_loop(self,idx,loop):
         self.sounds[idx]["loop"]=loop
     # schedule sound for removal
     def remove_sound(self,idx):
         self.kill_idx.append(idx)
     
-    def set_all_play(self,val):
-        for idx,sound in self.sounds.items():
-            self.blend_values(idx,1.0 if val else 0.0,"blend_vol",self.fade_time)          
+    def set_all_play(self,boolean):
+        for idx,sound in self.sounds.items(): 
+            self.sounds[idx]["force_vol_main"]=(self.fade_speed if boolean else -self.fade_speed)   
     
-    def set_all_fx(self,val):
+    def set_all_fx(self,boolean):
         for idx,sound in self.sounds.items():
-            self.blend_values(idx,1.0 if val else 0.0,"lp_blend",self.fade_time_fx)
+            self.sounds[idx]["force_vol_lp"]=(self.fade_speed_fx if boolean else -self.fade_speed_fx)
 
     # passing a directory will load all mp3-files in it as a playlist
     # in this case loop is ignored!
@@ -191,19 +229,16 @@ class SoundMixer:
         else:
             idx=self.running_idx
             self.running_idx+=1
-            self.sounds.update({idx:{"data":None,"data_lp":None,"vol":1.0,"blend_vol":0.0,"lp_blend":0,"needle":0,"info":None,"loop":loop,"blending_blend_vol":False,"blending_lp_blend":False}})
+            self.sounds.update({idx:{"data":None,"data_lp":None,"vol_global":1.0,"vol_main":0.0,"vol_lp":0, "force_vol_main":0.0, "force_vol_lp":0.0, "needle":0,"info":None,"loop":loop}})
 
         def load_task(obj,idx,path,create_lp,max_minutes,autoPlay,loop):
             # do not load a new file while a thread is working on the data
-            while obj.sounds[idx]["blending_blend_vol"]:
+            while obj.sounds[idx]["force_vol_main"]!=0.0:
                 time.sleep(0.1)
-            # if a sound is still playing wait until a pause command is executed successfully
-            # and erase the data only after its finished
-            if obj.sounds[idx]["blend_vol"]>0.0:
-                while not obj.blend_values(idx,0.0,"blend_vol",obj.fade_time):
-                    time.sleep(0.1)
-            # wait until the pausing command is finished
-            while obj.sounds[idx]["blending_blend_vol"]:
+            # if a sound is still playing continuously issue a pause command 
+            # to overwrite any further commands until the volume has been reduced to zero
+            while obj.sounds[idx]["vol_main"]>0.0:
+                obj.sounds[idx]["force_vol_main"]=-obj.fade_speed
                 time.sleep(0.1)
 
             obj.sounds[idx]["data"]=None
@@ -211,7 +246,6 @@ class SoundMixer:
             obj.sounds[idx]["info"]=None
 
             data,data_lp,info=read_mp3(path,create_lp,max_minutes,True)
-            print("Sound {} loaded!".format(path))
 
             # modify data to loop seamlessly if the sound is shorter 
             # than 3 times the crossfade time it will not be crossfaded in any case!
@@ -238,30 +272,54 @@ class SoundMixer:
             thr.join()
         return idx
 
+    def update_effects(self,time_step):
+        for idx,sound in self.sounds.items():
+            if type(sound["data"]) is np.ndarray:
+                if sound["vol_global"]>0.0:
+                    # apply force to vol_main
+                    sound["vol_main"]+=sound["force_vol_main"]*time_step
+                    if sound["vol_main"]<0.0:
+
+                        sound["vol_main"]=0.0
+                        sound["force_vol_main"]=0.0
+                    if sound["vol_main"]>1.0:
+                        sound["vol_main"]=1.0
+                        sound["force_vol_main"]=0.0
+
+                    # apply force to vol_lp
+                    sound["vol_lp"]+=sound["force_vol_lp"]*time_step
+                    if sound["vol_lp"]<0.0:
+                        sound["vol_lp"]=0.0
+                        sound["force_vol_lp"]=0.0
+                    if sound["vol_lp"]>1.0:
+                        sound["vol_lp"]=1.0
+                        sound["force_vol_lp"]=0.0
+
     def get_next_audio_chunk(self,chunk_size):
         data=np.zeros((chunk_size,self.info["channels"])).astype(np.float32)
         for idx,sound in self.sounds.items():
             if type(sound["data"]) is np.ndarray:
-                if sound["vol"]>0.0 and sound["blend_vol"]>0.0: 
+                if sound["vol_global"]>0.0 and bezier(sound["vol_main"])>0.0: 
 
                     # pause if
                     # - the sound has been scheduled to kill        
                     # - we are close to the end of the file and it does not loop (will reset to start automatically because its paused at the end)
                     if idx in self.kill_idx or not sound["loop"] and (len(sound["data"])-sound["needle"])<self.fade_time*self.info["rate"]:
-                        self.blend_values(idx,0.0,"blend_vol",self.fade_time)
+                        self.sounds[idx]["force_vol_main"]=-self.fade_speed
+
                     
                     # special handling if we are at the end of the data
                     if sound["needle"]+chunk_size>len(sound["data"]):
                         remaining_frames=len(sound["data"])-sound["needle"]
-                        data[:remaining_frames]+=sound["vol"]*sound["blend_vol"]*((1-sound["lp_blend"])*sound["data"][sound["needle"]:]+ (sound["lp_blend"]*sound["data_lp"][sound["needle"]:] if type(sound["data_lp"]) is np.ndarray else 0.0))
+                        data[:remaining_frames]+=sound["vol_global"]*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][sound["needle"]:]+ (bezier(sound["vol_lp"])*sound["data_lp"][sound["needle"]:] if type(sound["data_lp"]) is np.ndarray else 0.0))
                         # if we are looping stitch start and end together
                         if sound["loop"]:
                             overflow_frames=chunk_size-remaining_frames
-                            data[remaining_frames:]+=sound["vol"]*sound["blend_vol"]*((1-sound["lp_blend"])*sound["data"][0:overflow_frames]+ (sound["lp_blend"]*sound["data_lp"][0:overflow_frames] if type(sound["data_lp"]) is np.ndarray else 0.0))
+                            data[remaining_frames:]+=sound["vol_global"]*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][0:overflow_frames]+ (bezier(sound["vol_lp"])*sound["data_lp"][0:overflow_frames] if type(sound["data_lp"]) is np.ndarray else 0.0))
                             sound["needle"]=overflow_frames
 
                     else:
-                        data+=sound["vol"]*sound["blend_vol"]*((1-sound["lp_blend"])*sound["data"][sound["needle"]:sound["needle"]+chunk_size]+(sound["lp_blend"]*sound["data_lp"][sound["needle"]:sound["needle"]+chunk_size] if type(sound["data_lp"]) is np.ndarray else 0.0))
+                        data+=sound["vol_global"]*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][sound["needle"]:sound["needle"]+chunk_size]+(bezier(sound["vol_lp"])*sound["data_lp"][sound["needle"]:sound["needle"]+chunk_size] if type(sound["data_lp"]) is np.ndarray else 0.0))
                         sound["needle"]+=chunk_size
                 # if the sound has been reset to the start (needle=1) after ending and part of a playlist, load the next sound
                 elif "playlist_files" in sound.keys() and not sound["playlist_switching"] and sound["needle"]==1: 
@@ -282,45 +340,11 @@ class SoundMixer:
 
         return (self.master_vol*data).astype(np.int16)
 
-    # Will do nothing if the file is not yet loaded
-    # return True if blending was successfully initialized and False if not
-    def blend_values(self,idx,tVal,tKey,t):
-        def blend_task(obj,idx,tVal,tKey,t):
-
-            sound=obj.sounds[idx]
-            sound["blending_"+tKey]=True
-  
-            val=sound[tKey]
-            dVal=tVal-val
-            # dont do anything if the target value is reached already
-            if dVal==0:
-                return
-            fade_steps=int(t/0.1)
-
-            for i in range(fade_steps+1):
-                sound[tKey]=val+dVal*bezier(i/fade_steps)
-                time.sleep(0.1)
-
-            sound["blending_"+tKey]=False
-
-            # if the track is paused near the end, reset the needle automatically to the start
-            # to make resuming sound smooth (set to 1 because 0 is reserved as marker for newly loaded sound)
-            if tKey=="blend_vol" and tVal==0.0 and (len(sound["data"])-sound["needle"])<obj.fade_time*obj.info["rate"]:
-                sound["needle"]=1
-
-        # dont apply changes if the data is not yet loaded
-        if type(self.sounds[idx]["data"]) is np.ndarray and not self.sounds[idx]["blending_"+tKey]:
-            thr = Thread(target=blend_task,args=(self,idx,tVal,tKey,t))
-            thr.start()
-            return True
-        else:
-            return False
-
     def close(self):
-        # stop stream (6)
+        self.update_effects=False
+        self.update_effects_thr.join()
         self.stream.stop_stream()
         self.stream.close()
-        # close PyAudio (7)
         self.p.terminate()
 
     def __enter__(self):
@@ -334,10 +358,9 @@ class SoundController:
     combobox_width=20
     ## Play Button
     def Btoggle_play(self,event):
-        if not self.busy and self.idx!=None and not self.mixer.sounds[self.idx]["blending_blend_vol"]:
-            
+        if not self.busy and self.idx!=None:
             # we are pausing
-            if self.mixer.sounds[self.idx]["blend_vol"]==0.0:
+            if interpret_state(self.mixer.sounds[self.idx])["main"] in ("pausing","paused"):
                 self.play_button["image"]=self.pause_image
             else:
                 self.play_button["image"]=self.play_image    
@@ -346,7 +369,7 @@ class SoundController:
     ## FX Button
     def Btoggle_fx(self,event):
         if not self.busy and self.idx!=None:
-            if self.mixer.sounds[self.idx]["lp_blend"]<0.5:
+            if interpret_state(self.mixer.sounds[self.idx])["lp"] in ("inactive","deactivating"):
                 self.fx_button["image"]=self.fx_image
             else:
                 self.fx_button["image"]=self.noFx_image
@@ -530,17 +553,18 @@ class MasterController:
     ## Play Button
     def Bpause_play(self,event):
         for slot in self.GUI.players:
-            if slot.idx!=None and slot.mixer.sounds[slot.idx]["blend_vol"]>0.0:
+            if slot.idx!=None and interpret_state(slot.mixer.sounds[slot.idx])["main"] in ("playing","starting"):
                 slot.Btoggle_play(None)
             
     ## FX Button
     def Bdisable_fx(self,event):
         for slot in self.GUI.players:
-            if slot.idx!=None and slot.mixer.sounds[slot.idx]["lp_blend"]>=0.5:
+            if slot.idx!=None and interpret_state(slot.mixer.sounds[slot.idx])["lp"] in ("active", "activating"):
                 slot.Btoggle_fx(None)
+
     def Benable_fx(self,event):
         for slot in self.GUI.players:
-            if slot.idx!=None and slot.mixer.sounds[slot.idx]["lp_blend"]<0.5:
+            if slot.idx!=None and interpret_state(slot.mixer.sounds[slot.idx])["lp"] in ("inactive","deactivating"):
                 slot.Btoggle_fx(None)
 
     def __init__(self, mixer, GUI,parent_frame,pos):
@@ -603,7 +627,7 @@ class MasterController:
                                     rate=self.mixer.info["rate"],
                                     output=True,
                                     stream_callback=self.mixer.callback,
-                                    frames_per_buffer=1024*5,
+                                    frames_per_buffer=chunk_size,
                                     output_device_index=self.device_list[new_device])
             self.device_selector["state"]="normal"
         
@@ -636,7 +660,7 @@ class GUI:
             player.sound_selector["values"]=get_mp3s_in_dir(player.search_dir,True,True)
 
     def __init__(self,sound_info):
-        mixer=SoundMixer({"rate":48000,"channels":2,"sample_width":2})
+        mixer=SoundMixer({"rate":sampling_rate,"channels":2,"sample_width":2,"chunk_size":chunk_size})
         self.mixer=mixer
 
         root = tk.Tk()
