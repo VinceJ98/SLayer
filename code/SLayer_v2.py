@@ -9,6 +9,7 @@
 # -> C++ port (fmod, qt, qtquick/qml)
 
 import pyaudio,pydub
+import pyloudnorm as pyln
 import os,sys,random,time
 import numpy as np
 from threading import Thread
@@ -25,11 +26,15 @@ max_minutes_categories=(30,5,5)
 fade_times_default=(2,2,5)
 
 def bezier(x):
-    return x * x * (3.0 - 2.0 * x)
+    #return 6*x**5 -15*x**4 + 10*x**3   # 5th degree polynomial spline
+    return (np.exp(x)-1)/(np.exp(1)-1) # exponential
+    #return x * x * (3.0 - 2.0 * x)     # cubic bezier
 
-sampling_rate=48000 # 48kHz
+sampling_rate=44000 # 44kHz
 chunk_size=5*1024
 chunk_len=chunk_size/sampling_rate # length of an audio chunk in s
+
+loudness_meter=pyln.Meter(sampling_rate)
 
 def read_mp3(path, create_lp=True,max_minutes=10, rand_strt_pt=False, equalize=True, normalize=False):
     # passing strt_pt=-1 will generate a random starting point
@@ -58,15 +63,31 @@ def read_mp3(path, create_lp=True,max_minutes=10, rand_strt_pt=False, equalize=T
         _,y_lp,_=_read_file(lp_path,max_minutes,strt_pt)
     else:
         y_lp = None
-    if a.channels == 2:
-        y = y.reshape((-1, 2))
-        if create_lp:
-            y_lp = y_lp.reshape((-1, 2))
+    
+    y = y.reshape((-1, a.channels))
+    if create_lp:
+        y_lp = y_lp.reshape((-1, a.channels))
 
-    if equalize:
-        y=(np.float32(y)*2500/(np.float32(y).std())).astype(np.int16)
+    if not a.frame_rate==sampling_rate:
+        n_samples_new=int(len(y)/a.frame_rate*sampling_rate)
+        y_new=np.empty((n_samples_new,a.channels))
         if create_lp:
-            y_lp=(np.float32(y_lp)*2500/(np.float32(y).std())).astype(np.int16)
+            y_lp_new=np.empty((n_samples_new,a.channels))
+        for ch in range(a.channels):
+            y_new[:,ch]=np.interp(np.linspace(0,1,n_samples_new),np.linspace(0,1,len(y)),y[:,ch])
+            if create_lp:
+                y_lp_new[:,ch]=np.interp(np.linspace(0,1,n_samples_new),np.linspace(0,1,len(y_lp)),y_lp[:,ch])
+
+        y=y_new
+        if create_lp:
+            y_lp=y_lp_new
+
+    y_float=np.float32(y)
+    if equalize:
+        y=(y_float*1e2/loudness_meter.integrated_loudness(y_float)).astype(np.int16)
+        if create_lp:
+            y_lp_float=np.float32(y_lp)
+            y_lp=(y_lp_float*1e2/loudness_meter.integrated_loudness(y_lp_float)).astype(np.int16)
 
     if normalize:
         y=np.float32(y) / 2**15
@@ -74,8 +95,7 @@ def read_mp3(path, create_lp=True,max_minutes=10, rand_strt_pt=False, equalize=T
             y_lp=np.float32(y_lp) / 2**15
 
 
-
-    return y, y_lp,{"rate":a.frame_rate,"sample_width":a.sample_width,"channels":a.channels}
+    return y, y_lp,{"rate":sampling_rate,"channels":a.channels}
 
 
 
@@ -177,12 +197,12 @@ class SoundMixer:
         self.update_effects_thr.start()
 
     def toggle_play(self,idx):
-        self.sounds[idx]["force_vol_main"]=(-self.fade_speed if self.sounds[idx]["vol_main"]>0.0 else self.fade_speed)
+        self.sounds[idx]["force_vol_main"]=(-self.fade_speed if interpret_state(self.sounds[idx])["main"] in ("starting","playing") else self.fade_speed)
 
     def toggle_lp(self,idx):
         # dont allow lp_toggle if there is no lp_data
         if type(self.sounds[idx]["data_lp"]) is np.ndarray:
-            self.sounds[idx]["force_vol_lp"]=(-self.fade_speed_fx if self.sounds[idx]["vol_lp"]>0.0 else self.fade_speed_fx)
+            self.sounds[idx]["force_vol_lp"]=(-self.fade_speed_fx if interpret_state(self.sounds[idx])["lp"] in ("active","activating") else self.fade_speed_fx)
             
     def set_volume(self,idx,vol):
         self.sounds[idx]["vol_global"]=vol
@@ -274,26 +294,29 @@ class SoundMixer:
 
     def update_effects(self,time_step):
         for idx,sound in self.sounds.items():
-            if type(sound["data"]) is np.ndarray:
-                if sound["vol_global"]>0.0:
-                    # apply force to vol_main
-                    sound["vol_main"]+=sound["force_vol_main"]*time_step
-                    if sound["vol_main"]<0.0:
+            try:
+                if type(sound["data"]) is np.ndarray:
+                    if sound["vol_global"]>0.0:
+                        # apply force to vol_main
+                        sound["vol_main"]+=sound["force_vol_main"]*time_step
+                        if sound["vol_main"]<0.0:
 
-                        sound["vol_main"]=0.0
-                        sound["force_vol_main"]=0.0
-                    if sound["vol_main"]>1.0:
-                        sound["vol_main"]=1.0
-                        sound["force_vol_main"]=0.0
+                            sound["vol_main"]=0.0
+                            sound["force_vol_main"]=0.0
+                        if sound["vol_main"]>1.0:
+                            sound["vol_main"]=1.0
+                            sound["force_vol_main"]=0.0
 
-                    # apply force to vol_lp
-                    sound["vol_lp"]+=sound["force_vol_lp"]*time_step
-                    if sound["vol_lp"]<0.0:
-                        sound["vol_lp"]=0.0
-                        sound["force_vol_lp"]=0.0
-                    if sound["vol_lp"]>1.0:
-                        sound["vol_lp"]=1.0
-                        sound["force_vol_lp"]=0.0
+                        # apply force to vol_lp
+                        sound["vol_lp"]+=sound["force_vol_lp"]*time_step
+                        if sound["vol_lp"]<0.0:
+                            sound["vol_lp"]=0.0
+                            sound["force_vol_lp"]=0.0
+                        if sound["vol_lp"]>1.0:
+                            sound["vol_lp"]=1.0
+                            sound["force_vol_lp"]=0.0
+            except:
+                pass
 
     def get_next_audio_chunk(self,chunk_size):
         data=np.zeros((chunk_size,self.info["channels"])).astype(np.float32)
@@ -307,19 +330,21 @@ class SoundMixer:
                     if idx in self.kill_idx or not sound["loop"] and (len(sound["data"])-sound["needle"])<self.fade_time*self.info["rate"]:
                         self.sounds[idx]["force_vol_main"]=-self.fade_speed
 
-                    
                     # special handling if we are at the end of the data
                     if sound["needle"]+chunk_size>len(sound["data"]):
                         remaining_frames=len(sound["data"])-sound["needle"]
-                        data[:remaining_frames]+=sound["vol_global"]*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][sound["needle"]:]+ (bezier(sound["vol_lp"])*sound["data_lp"][sound["needle"]:] if type(sound["data_lp"]) is np.ndarray else 0.0))
+                        data[:remaining_frames]+=bezier(sound["vol_global"])*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][sound["needle"]:]+ (bezier(sound["vol_lp"])*sound["data_lp"][sound["needle"]:] if type(sound["data_lp"]) is np.ndarray else 0.0))
                         # if we are looping stitch start and end together
                         if sound["loop"]:
                             overflow_frames=chunk_size-remaining_frames
-                            data[remaining_frames:]+=sound["vol_global"]*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][0:overflow_frames]+ (bezier(sound["vol_lp"])*sound["data_lp"][0:overflow_frames] if type(sound["data_lp"]) is np.ndarray else 0.0))
+                            data[remaining_frames:]+=bezier(sound["vol_global"])*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][0:overflow_frames]+ (bezier(sound["vol_lp"])*sound["data_lp"][0:overflow_frames] if type(sound["data_lp"]) is np.ndarray else 0.0))
                             sound["needle"]=overflow_frames
+                        else:
+                            sound["needle"]=1
+                            sound["vol_main"]=0.0
 
                     else:
-                        data+=sound["vol_global"]*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][sound["needle"]:sound["needle"]+chunk_size]+(bezier(sound["vol_lp"])*sound["data_lp"][sound["needle"]:sound["needle"]+chunk_size] if type(sound["data_lp"]) is np.ndarray else 0.0))
+                        data+=bezier(sound["vol_global"])*bezier(sound["vol_main"])*((1-bezier(sound["vol_lp"]))*sound["data"][sound["needle"]:sound["needle"]+chunk_size]+(bezier(sound["vol_lp"])*sound["data_lp"][sound["needle"]:sound["needle"]+chunk_size] if type(sound["data_lp"]) is np.ndarray else 0.0))
                         sound["needle"]+=chunk_size
                 # if the sound has been reset to the start (needle=1) after ending and part of a playlist, load the next sound
                 elif "playlist_files" in sound.keys() and not sound["playlist_switching"] and sound["needle"]==1: 
