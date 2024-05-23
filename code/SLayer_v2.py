@@ -98,7 +98,6 @@ def read_mp3(path, create_lp=True,max_minutes=10, rand_strt_pt=False, equalize=T
     return y, y_lp,{"rate":sampling_rate,"channels":a.channels}
 
 
-
 def get_mp3s_in_dir(path,nice_naming=False, return_subdirs=False):
     if not os.path.isdir(path):
         return []
@@ -158,8 +157,8 @@ def interpret_state(sound):
 class SoundMixer:
     def callback(self,in_data, frame_count, time_info, status):
         #data=sound.readframes(frame_count)
-        data = self.get_next_audio_chunk(frame_count).tobytes()
-        return (data, pyaudio.paContinue)
+        data = self.get_next_audio_chunk(frame_count)
+        return (data.tobytes(), pyaudio.paContinue)
 
     def __init__(self,info,fade_times=fade_times_default):
         self.master_vol=1.0
@@ -323,7 +322,7 @@ class SoundMixer:
         for idx,sound in self.sounds.items():
             if type(sound["data"]) is np.ndarray:
                 if sound["vol_global"]>0.0 and bezier(sound["vol_main"])>0.0: 
-
+                    print(sound["needle"])
                     # pause if
                     # - the sound has been scheduled to kill        
                     # - we are close to the end of the file and it does not loop (will reset to start automatically because its paused at the end)

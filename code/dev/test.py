@@ -1,9 +1,15 @@
 import librosa as lbr
 import pydub
 import time
-import audiofile
 import numpy as np
 import sys
+
+
+el=3
+liste=[1,2,3,4]
+liste.remove(3)
+print(liste)
+exit(0)
 
 print("Loading...")
 path="../../music/non-diegetic/Combat/Boarding.mp3"
