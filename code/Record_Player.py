@@ -7,29 +7,35 @@ import subprocess
 import pyaudio
 import pyloudnorm
 
-# idea: minimum time to loop -> if a song in playlist is shorter than this loop and only skip after min. time has been reached
-# idea: use pyloudnorm
+################################################
 
-playback_sampling_rate=44100 # 44.1kHz
-playback_chunk_size=5*1024
+## Adaptive Volume Control - AdaVol (Comparatively CPU heavy!)
+adaptive_volume_speed=0.1  # How quickly the adaptive volume filter adapts (0.0 disabled, 1.0 instantaneous correction, 0.05 recommended)
+                           # WARNING: Setting this to zero will overwrite any commands given by the UI for activating/deactivating the feature
+max_adaptive=(0.5,10)      # calibrated values, maximum effect the adaptive volume control can have
 
-reload_on_pause_time=5 # reload if paused less than this number of seconds before the song ends
+## Atmospheric Wavering for Reducing Monotony and Repetition
+# Disabled by default, set wavering_amplitude != 0.0 when initializing a Record_Disc to use!
+wavering_cycle_length=120 # how long one wavering cycle should take in s
 
-## Adaptive Volume Control
-adaptive_volume_factor=0.95 # how quickly the adaptive volume filter adapts. Set to 1 to disable adaptive volume
-target_loudness=50-24 # guideline for how loud a signal should be (-24 based on pyloudnorm paper, but scaling requires positive values)
-max_adaptive=(0.5,10) # calibrated values, maximum effect the adaptive volume control can have
+################################################
 
 def bezier(x):
     #return 6*x**5 -15*x**4 + 10*x**3   # 5th degree polynomial spline
     return (np.exp(x)-1)/(np.exp(1)-1) # exponential
     #return x * x * (3.0 - 2.0 * x)     # cubic bezier
 
+## General Playback Parameters
+playback_sampling_rate=44100 # 44.1kHz is the default value for modern audio (only change this if you know what you are doing)
+playback_chunk_size=5*1024   # sets how finely volume and effects fading can be resolved
+                             # (5*1024 at standard rate means volume and effect fadings are updated about every 0.1s)
 
+reload_on_pause_time=5 # reload if paused less than this number of seconds before the song ends
 class Song:
     def __init__(self, song_file, has_lp=False, blocking_load=False):
         self.song_file=song_file
         self.has_lp=has_lp
+        self.has_adavol=None # set according to the state of the Record_Player when the song is added
 
         self.stream=None
         self.lp_stream=None
@@ -47,7 +53,8 @@ class Song:
         self.needle=0
         self.volume=0.0
         self.volume_force=0.0
-        self.moving_avg_loudness=target_loudness
+        self.moving_avg_loudness=-24+50 # start at target loudness (-24 based on pyloudnorm paper, but
+                                    # scaling requires positive values so shift by minimum loudness of -70)
 
         def load_task(obj):
             obj.rate=lbr.get_samplerate(obj.song_file)
@@ -104,16 +111,17 @@ class Song:
         if not self.stream is None:
             self.volume_force=-1/fade_time
 
-    def activate_lp(self,fade_time=2):
-        if self.lp_stream is not None:
-            self.lp_blend_force=1/fade_time
+    def set_lp(self, val : bool, fade_time=2):
+        if val==True:
+            if self.lp_stream is not None:
+                self.lp_blend_force=1/fade_time
+            else:
+                self.lp_blend=1.0
         else:
-            self.lp_blend=1.0
-    def deactivate_lp(self,fade_time=2):
-        if self.lp_stream is not None:
-            self.lp_blend_force=-1/fade_time
-        else:
-            self.lp_blend=0.0
+            if self.lp_stream is not None:
+                self.lp_blend_force=-1/fade_time
+            else:
+                self.lp_blend=0.0
 
     def remaining_playtime(self):
         if self.stream is None:
@@ -139,7 +147,7 @@ class Song:
         if len(next_main)!=self.local_chunk_size:
             next_main=np.pad(next_main,(0,self.local_chunk_size-len(next_main)))
         if self.has_lp and len(next_lp)!=self.local_chunk_size:
-            next_lp=np.pad(next_main,(0,self.local_chunk_size-len(next_lp)))
+            next_lp=np.pad(next_lp,(0,self.local_chunk_size-len(next_lp)))
 
         if self.has_lp:
             ret=(1-bezier(self.lp_blend))*next_main+bezier(self.lp_blend)*next_lp
@@ -148,14 +156,17 @@ class Song:
         
         self.needle+=self.local_chunk_size
         
-        
-        loudness=50+self.loudness_meter.integrated_loudness(ret)
-        # only update moving average if loudness is not too low (potentially caused by silences in the audio)
-        if loudness>0.0:
-            self.moving_avg_loudness=adaptive_volume_factor*self.moving_avg_loudness+(1-adaptive_volume_factor)*loudness
-        ada_vol_corr=min(max_adaptive[1],max(max_adaptive[0],target_loudness/self.moving_avg_loudness))
+        if self.has_adavol and adaptive_volume_speed!=0.0:
+            loudness=self.loudness_meter.integrated_loudness(ret)+50 # shift to positive definite
+            # only update moving average if loudness is not too low (caused by silences in the audio)
+            if loudness>(-50+50):
+                self.moving_avg_loudness=adaptive_volume_speed*loudness+(1-adaptive_volume_speed)*self.moving_avg_loudness
+            ada_vol_corr=min(max_adaptive[1],max(max_adaptive[0],(-24+50)/self.moving_avg_loudness))
+            print(ada_vol_corr)
+        else:
+            ada_vol_corr=1.0
 
-        ret=self.volume*ada_vol_corr*ret
+        ret=bezier(self.volume)*ada_vol_corr*ret
 
         if self.local_chunk_size!=playback_chunk_size:
             return np.interp(np.linspace(0,1,playback_chunk_size),np.linspace(0,1,self.local_chunk_size),ret)
@@ -186,8 +197,6 @@ class Song:
                 self.lp_blend=1.0
                 self.lp_blend_force=0.0
 
-
-
 class Record_Disc:
     def __init__(self, songs, fade_times):
         self.songs=songs
@@ -196,6 +205,12 @@ class Record_Disc:
         
         self.current_song=0
         self.n_songs=len(songs)
+
+        # how much wavering should affect a track (0.0 disabled, 1.0 periodically fade to silence,
+        # about 0.3 for slight, 0.5 for moderate and 0.8 for strong variations)
+        self.wavering_amplitude=None # set according to the state of the Record_Player when the song is added
+
+        self.wavering_phase=0.0
 
         if self.n_songs==1:
             self.n_songs+=1
@@ -214,7 +229,10 @@ class Record_Disc:
         if current_song.remaining_playtime()<(self.fade_time_crossfade):
             self.skip_forward()
 
-        return (self.volume*data)
+        wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(self.wavering_phase)))
+        self.wavering_phase+=np.pi*(chunk_size/playback_sampling_rate)/wavering_cycle_length
+
+        return (self.volume*bezier(wavering_vol)*data)
 
     def skip_forward(self):
         # pause current song
@@ -231,44 +249,43 @@ class Record_Disc:
         self.songs[self.current_song].play(self.fade_time_volume)
     def pause(self):
         self.songs[self.current_song].pause(self.fade_time_volume)
-    def activate_lp(self):
+    def set_lp(self,val : bool):
         for song in self.songs:
-            song.activate_lp(self.fade_time_lp)
-        return
-    def deactivate_lp(self):
+            song.set_lp(val,self.fade_time_lp)
+    def set_adavol(self,val : bool):
         for song in self.songs:
-            song.deactivate_lp(self.fade_time_lp)
-        return
+            song.has_adavol=val
 
     def toggle(self):
         if interpret_state(self.songs[self.current_song])["main"]=="playing":
             self.pause()
         else:
             self.play()
+
     def toggle_lp(self):
         lp_active=False
         for song in self.songs:
             if interpret_state(song)["lp"] in ("active" or "activating"):
                 lp_active=True
                 break
-        if lp_active:
-            self.deactivate_lp()
-        else:
-            self.activate_lp()
+        self.set_lp(not lp_active)
 
 
 class Record_Player:
-    ampl_corr=2**15
+    ampl_corr=2**15  # calibrated parameter to preserve volume during conversion from
+                     # librosas float-based stream to pyaudios integer-based playback
 
     def callback(self,in_data, chunk_size, time_info, status):
         if len(self.sounds)==0:
             data = np.zeros((chunk_size),dtype=np.int16)
         else:
-            data = (self.master_vol*self.ampl_corr*np.sum([sound.get_next_chunk(chunk_size) for sound in self.sounds],axis=0)).astype(np.int16)
+            data = (bezier(self.master_vol)*self.ampl_corr*np.sum([sound.get_next_chunk(chunk_size) for sound in self.sounds],axis=0)).astype(np.int16)
         return (data.tobytes(), pyaudio.paContinue)
 
-    def __init__(self):
+    def __init__(self, has_adavol=False, wavering_amplitude=0.0):
         self.master_vol=1.0
+        self.has_adavol=has_adavol
+        self.wavering_amplitude=wavering_amplitude
         self.sounds=[]
 
         self.p = pyaudio.PyAudio()
@@ -286,8 +303,12 @@ class Record_Player:
         self.p.terminate()
 
     def add(self,sound):
+        # make sure global effects on added sounds are set accordingly to the players settings
+        sound.set_adavol(self.has_adavol)
+        sound.wavering_amplitude=self.wavering_amplitude
         self.sounds.append(sound)
 
+    # improve this!
     def remove(self,sound):
         #try:
         sound.unload()
@@ -296,12 +317,20 @@ class Record_Player:
         #    print(e)
         #    print("Attempted to remove unregistered sound!")
 
+    def set_adavol(self,val : bool):
+        self.has_adavol=val
+        for sound in self.sounds:
+            sound.set_adavol(val)
+
+    def set_wavering_amplitude(self,val : float):
+        self.wavering_amplitude = val
+        for sound in self.sounds:
+            sound.wavering_amplitude = val
+
     def __enter__(self):
         return self
     def __exit__(self,type,value,b):
         self.close()
-
-
 
 def interpret_state(obj):
     if type(obj) is Record_Disc:
@@ -309,7 +338,7 @@ def interpret_state(obj):
     else:
         sound=obj
 
-    if sound.stream is None:
+    if sound is None or sound.stream is None:
         main_state="unloaded"
     else:
         if sound.volume_force==0.0:
@@ -322,7 +351,7 @@ def interpret_state(obj):
                 main_state="pausing"
             else:
                 main_state="playing"
-    if sound.lp_stream is None:
+    if sound is None or sound.lp_stream is None:
         lp_state="unloaded"
     else:
         if sound.lp_blend_force==0.0:
@@ -339,23 +368,22 @@ def interpret_state(obj):
     return {"main":main_state,"lp":lp_state}
 
 
+# quick test
 if __name__=="__main__":
 
     # play/pause, fx, crossfade
     fade_times_default=(2,2,5)
 
     with Record_Player() as P:  
-        P.sounds.append(Record_Disc([Song("../music/diegetic/other/Two Hornpipes (Music).mp3"),
+        P.add(Record_Disc([Song("../music/diegetic/other/Two Hornpipes (Music).mp3"),
                                     Song("../music/non-diegetic/Adventurous/Adventure Awaits.mp3"),
                                     Song("../music/non-diegetic/Combat/Witcher 3 Megamix.mp3")],fade_times_default))
-        # playlist/reloading test
-        #P.sounds.append(Record_Disc([Song("../music/short1.mp3"),
-        #                            Song("../music/short2.mp3")],fade_times_default))
+
         time.sleep(3)
         P.sounds[0].play()
         while True:  
             time.sleep(6)
-            #SM.sounds[0].toggle_lp() 
-            #time.sleep(6)
-            #SM.sounds[0].skip_forward()
+            SM.sounds[0].toggle_lp() 
+            time.sleep(6)
+            SM.sounds[0].skip_forward()
 

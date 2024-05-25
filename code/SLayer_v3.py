@@ -1,12 +1,11 @@
 ## TODO
-# - Playlist Crossfade
 # - Improved Playlist Player UI (jump forward and backward, song title display)
 # - Scalable UI
-# - yt-dlp dialogue for longer songs
 # - Song Browser with Tagging Functionality
 # - Windows safe port (UI look and command line functionalities!)
 
 # -> C++ port (fmod, qt, qtquick/qml)
+# lost features from v2: two channel, max_minutes clipping, random starting point, yt-dlp integration
 
 import os,random,time
 import numpy as np
@@ -16,9 +15,7 @@ import tkinter as tk
 from tkinter import ttk
 import subprocess
 
-from record_disc import Record_Player, Record_Disc, Song, interpret_state
-
-# lost features from v2: two channel, max_minutes clipping, random starting point
+from Record_Player import Record_Player, Record_Disc, Song, interpret_state
 
 # play/pause, fx, crossfade
 fade_times_default=(2,2,5)
@@ -144,8 +141,7 @@ class SoundController:
                     self.sound_selector.grid_remove()
 
                 except Exception as e:
-                    print(e)
-                    print("There was a problem loading {}. File was not loaded.".format(title))
+                    print("There was a problem loading {}. File was not loaded.\n Exception: {}".format(title,e))
                     self.busy=False 
                     self.disc=None
                     self.sound_selector["state"]="normal"
@@ -230,19 +226,27 @@ class MasterController:
     ## Play Button
     def pause_play(self,event):
         for slot in self.GUI.slots:
-            if slot.disc is not None and interpret_state(slot.disc)["main"] in ("playing","starting"):
+            if interpret_state(slot.disc)["main"] in ("playing","starting"):
                 slot.toggle()
             
     ## FX Button
+    def toggle_lp(self,event):
+        for slot in self.GUI.slots:
+            if slot.disc is not None:
+                slot.toggle_lp()
+
     def disable_lp(self,event):
         for slot in self.GUI.slots:
-            if slot.disc is not None and interpret_state(slot.disc)["lp"] in ("active", "activating"):
+            if interpret_state(slot.disc)["lp"] in ("active", "activating"):
                 slot.toggle_lp()
 
     def enable_lp(self,event):
         for slot in self.GUI.slots:
-            if slot.disc is not None and interpret_state(slot.disc)["lp"] in ("inactive","deactivating"):
+            if interpret_state(slot.disc)["lp"] in ("inactive","deactivating"):
                 slot.toggle_lp()
+
+    def toggle_adavol(self,event):
+        self.player.set_adavol(not self.player.has_adavol)
 
     def __init__(self, player, GUI, parent_frame, pos):
         self.player=player
@@ -274,10 +278,11 @@ class MasterController:
         self.noFx_image=ImageTk.PhotoImage(Image.open("../images/no_fx.png").resize((self.img_size,self.img_size)))
         self.fx_button=ttk.Label(frame, image=self.fx_image)
         self.fx_button.grid(column=1, row=0,padx=self.padx)
-        self.fx_button.bind("<Button-1>", self.enable_lp)
+        self.fx_button.bind("<Button-1>", self.toggle_lp)
+        
         self.noFx_button=ttk.Label(frame, image=self.noFx_image)
         self.noFx_button.grid(column=2, row=0,padx=self.padx)
-        self.noFx_button.bind("<Button-1>", self.disable_lp)
+        self.noFx_button.bind("<Button-1>", self.toggle_adavol)
 
         self.output_panel = ttk.Frame(frame)
         self.output_panel.grid(row=0,column=3,padx=15)
@@ -325,14 +330,23 @@ class MasterController:
             self.player.master_vol=float(event)
 
         self.slider = ttk.Scale(self.output_panel, length=120, from_=0,to=1,orient='horizontal',command=slider_changed)
-        self.slider.grid(column=0,row=0)
-        self.slider.set(1.0)
+        self.slider.grid(column=4,row=0)
+        self.slider.set(0.5)
+
+        ## Volume Slider
+        def wavering_slider_changed(event):
+            self.player.set_wavering_amplitude(0.7*float(event))
+
+        self.wavering_slider = ttk.Scale(self.output_panel, length=120, from_=0,to=1,orient='horizontal',command=wavering_slider_changed)
+        self.wavering_slider.grid(column=4,row=1)
+        self.wavering_slider.set(0.5)
         
 padding=30
 cell_width=3*230
 cell_height=100
 bottom_row_offset=30
 text_offset=10
+
 class GUI:
     def update_filelists(self):
         for slot in self.slots:
@@ -352,9 +366,11 @@ class GUI:
         root.columnconfigure(0,weight=1)
         for i in range(4):
             root.rowconfigure(i,weight=1)
+
+        style.theme_use("aqua")
         style.configure('Custom.TLabelframe.Label', font=("Futura", 20))
 
-        title=ttk.Label(root,text="SLayer 3.0",font=("LEMON MILK", 25,"bold"))
+        title=ttk.Label(root,text="SLayer 3.0", font=("LEMON MILK", 25,"bold"))
         music_frame=ttk.LabelFrame(root,text="Music (Non-Diegetic)",style="Custom.TLabelframe",labelanchor="n",relief=tk.SUNKEN)
         ambient_frame=ttk.LabelFrame(root,text="Ambient",style="Custom.TLabelframe",labelanchor="n",relief=tk.SUNKEN)
         fx_frame=ttk.LabelFrame(root,text="Effects",style="Custom.TLabelframe",labelanchor="n",relief=tk.SUNKEN)
