@@ -12,10 +12,8 @@ import numpy as np
 from threading import Thread
 from PIL import Image, ImageTk
 import tkinter as tk
-from tkinter import ttk
 import customtkinter as ctk
 ctk.set_appearance_mode("Dark")
-import subprocess
 import pathlib as pl
 
 from Record_Player import Record_Player, Record_Disc, Song, interpret_state
@@ -29,7 +27,7 @@ if hasattr(sys, '_MEIPASS'):
 elif getattr(sys, 'frozen', False):
     base_path = os.path.dirname(sys.executable)
 else:
-    base_path = os.path.abspath(".")
+    base_path = os.path.dirname(os.path.abspath(__file__))
 
 icon_folder=os.path.join(base_path,"icons/")
 
@@ -150,8 +148,8 @@ class Sound_Controller(ctk.CTkFrame):
             self.player.add(self.disc)
 
         except Exception as e:
-            self.gui.show_error_message("There was a problem loading file\n{}".format(path))
-            print("There was a problem loading file {} - Exception {}".format(path,e))
+            self.gui.show_error_message("There was a problem loading\n{}".format(path))
+            print("There was a problem loading {} - Exception {}".format(path,e))
             self.destroy()
             return
 

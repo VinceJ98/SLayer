@@ -2,7 +2,6 @@ import time,os
 import numpy as np
 import librosa as lbr
 from threading import Thread
-import subprocess
 
 import pyaudio
 import pyloudnorm
@@ -249,6 +248,8 @@ class Song:
 
 class Record_Disc:
     def __init__(self, songs, fade_times):
+        if len(songs)==0:
+            raise Exception("Record-Disc requires at least one Song.")
         self.songs=songs
         self.volume=1.0
         self.fade_time_volume,self.fade_time_lp,self.fade_time_crossfade=fade_times

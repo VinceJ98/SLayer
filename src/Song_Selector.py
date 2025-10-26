@@ -1,8 +1,6 @@
 import os
 import numpy as np
 from PIL import Image, ImageTk
-import tkinter as tk
-from tkinter import ttk
 import customtkinter as ctk
 
 import pathlib as pl
@@ -11,10 +9,14 @@ import yaml
 def get_mp3s_in_dir(path, return_subdirs=False):
     path=pl.Path(path)
     entries=[]
-    for p in path.rglob("*"):
-        if ((return_subdirs and p.is_dir()) or p.suffix==".mp3")\
-            and not any([el.name[0]=="_" for el in p.parents if el.name]) and not p.name[0]=="_":
+
+    for p in path.iterdir():
+        if p.suffix==".mp3":
             entries.append(p)
+        elif p.is_dir() and p.name[0]!="_":
+            entries+=get_mp3s_in_dir(p,return_subdirs=return_subdirs)
+    if len(entries)>0 and return_subdirs:
+        entries.append(path)
     return entries
 
 def change_brightness(hex_color, brightness_offset):
@@ -238,7 +240,7 @@ class Song_Selector(ctk.CTkFrame):
         if self._td is None:
             self.song_list_frame._mouse_wheel_all(event)
 
-    def __init__(self, root, load_cmd, music_dir="../music/", tag_cols=3, autoset_tags_from_folders=True):
+    def __init__(self, root, load_cmd, music_dir="../music/", tag_cols=3, autoset_tags_from_folders=False):
         super().__init__(
             root,
             fg_color="transparent"
@@ -433,7 +435,6 @@ class Song_Selector(ctk.CTkFrame):
 
 if __name__=="__main__":
     root = ctk.CTk()
-    style= ttk.Style()
     root.title('SLayer 4.0')
 
     SoSel = Song_Selector(root,load_cmd=lambda: None)
