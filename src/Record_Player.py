@@ -16,7 +16,8 @@ max_adaptive=(0.5,10)      # calibrated values, maximum effect the adaptive volu
 
 ## Atmospheric Wavering for Reducing Monotony and Repetition
 # Disabled by default, set wavering_amplitude != 0.0 when initializing a Record_Disc to use!
-wavering_cycle_length=120 # how long one wavering cycle should take in s
+wavering_cycle_length_interval=(60,120) # the range of how long one wavering cycle should take in s
+                                   # (will be sampled randomly for each record disc)
 
 ################################################
 
@@ -26,19 +27,60 @@ def bezier(x):
     #return x * x * (3.0 - 2.0 * x)     # cubic bezier
 
 ## General Playback Parameters
-playback_sampling_rate=44100 # 44.1kHz is the default value for modern audio (only change this if you know what you are doing)
+playback_sampling_rate=48000 # 44.1kHz is the default value for modern audio (only change this if you know what you are doing)
 playback_chunk_size=5*1024   # sets how finely volume and effects fading can be resolved
                              # (5*1024 at standard rate means volume and effect fadings are updated about every 0.1s)
 
+class Buffered_Stream:
+    def __init__(self, song_file, block_length: int, frame_length, hop_length, mono):
+        self.block_length=block_length
+        self.frame_length=frame_length
+
+        self.stream=lbr.stream(song_file,
+                         block_length=block_length,
+                         frame_length=frame_length,
+                         hop_length=frame_length,
+                         mono=True,
+                         fill_value=0.0)
+
+        #self.filter=scipy.signal.butter(2, 500, 'low', fs=44100, output='sos')
+        #self.buffer=scipy.signal.sosfilt(self.filter, self.buffer)
+
+        self.buffer_it=0
+        self.buffer=next(self.stream)
+        self.load_next()
+
+    def load_next(self):
+        self.next_buffer=next(self.stream, None)
+        
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        ret=self.buffer[self.frame_length*self.buffer_it:self.frame_length*(self.buffer_it+1)]
+        self.buffer_it+=1
+        if self.buffer_it>=self.block_length:
+            self.buffer_it=0
+            if self.next_buffer is None:
+                return
+            self.buffer=self.next_buffer
+            Thread(target=self.load_next).start()
+            
+        return ret
+
+
 reload_on_pause_time=5 # reload if paused less than this number of seconds before the song ends
 class Song:
-    def __init__(self, song_file, has_lp=False, blocking_load=False):
+    def __init__(self, song_file, has_lp=False, blocking_load=False, lp_dir="../music/_fx/"):
+        if not type(song_file) is str:
+            song_file=str(song_file)
         self.song_file=song_file
         self.has_lp=has_lp
         self.has_adavol=None # set according to the state of the Record_Player when the song is added
 
         self.stream=None
         self.lp_stream=None
+        self.lp_dir=lp_dir
         self.rate=None
 
         self.lp_blend=0.0
@@ -57,29 +99,37 @@ class Song:
                                     # scaling requires positive values so shift by minimum loudness of -70)
 
         def load_task(obj):
-            obj.rate=lbr.get_samplerate(obj.song_file)
+            obj.rate=lbr.get_samplerate(path=obj.song_file)
             obj.duration=lbr.get_duration(path=obj.song_file)
             obj.rate_ratio=obj.rate/playback_sampling_rate
             obj.local_chunk_size=int(playback_chunk_size*obj.rate_ratio)
             obj.loudness_meter=pyloudnorm.Meter(obj.rate,block_size=obj.local_chunk_size/obj.rate)
-
-            obj.stream = lbr.stream(obj.song_file,
-                         block_length=1,
+            obj.stream = Buffered_Stream(obj.song_file,
+                         block_length=10,
                          frame_length=obj.local_chunk_size,
                          hop_length=obj.local_chunk_size,
                          mono=True)
             if obj.has_lp:
-                lp_path="../music/_fx/"+"_".join(obj.song_file.split("/")[2:])
-                if not os.path.isfile(lp_path):
-                    p=subprocess.Popen("sox \"{}\" \"{}\" lowpass 1000".format(obj.song_file,lp_path),shell=True)
-                    print("Generating FX-Version...")
-                    p.wait()
-                    print("FX-Version generated!")
-                obj.lp_stream = lbr.stream(lp_path,
-                             block_length=1,
-                             frame_length=obj.local_chunk_size,
-                             hop_length=obj.local_chunk_size,
-                             mono=True)
+                try:
+                    if not os.path.exists(obj.lp_dir):
+                        os.mkdir(obj.lp_dir)
+                    lp_path=os.path.join(obj.lp_dir,obj.song_file.split(os.path.sep)[-1])
+                    if not os.path.isfile(lp_path):
+                        create_lowpass_file(obj.song_file,lp_path)
+                        """
+                        p=subprocess.Popen("sox \"{}\" \"{}\" lowpass 1000".format(obj.song_file,lp_path),shell=True)
+                        print("Generating FX-Version...")
+                        p.wait()
+                        print("FX-Version generated!")
+                        """
+                    obj.lp_stream = Buffered_Stream(lp_path,
+                                 block_length=10,
+                                 frame_length=obj.local_chunk_size,
+                                 hop_length=obj.local_chunk_size,
+                                 mono=True)
+                except Exception as e:
+                    print("Something went wrong while creating a low-pass variant of {}. Low-pass effect for this song will be unavailable.\n(Error message: {})".format(obj.song_file,e))
+                    self.has_lp=False
 
         thr = Thread(target=load_task,args=(self,))
         thr.start()
@@ -162,7 +212,7 @@ class Song:
             if loudness>(-50+50):
                 self.moving_avg_loudness=adaptive_volume_speed*loudness+(1-adaptive_volume_speed)*self.moving_avg_loudness
             ada_vol_corr=min(max_adaptive[1],max(max_adaptive[0],(-24+50)/self.moving_avg_loudness))
-            print(ada_vol_corr)
+            #print(ada_vol_corr)
         else:
             ada_vol_corr=1.0
 
@@ -209,12 +259,13 @@ class Record_Disc:
         # how much wavering should affect a track (0.0 disabled, 1.0 periodically fade to silence,
         # about 0.3 for slight, 0.5 for moderate and 0.8 for strong variations)
         self.wavering_amplitude=None # set according to the state of the Record_Player when the song is added
+        self.wavering_cycle_length=np.random.uniform(wavering_cycle_length_interval[0],wavering_cycle_length_interval[1])
 
         self.wavering_phase=0.0
 
         if self.n_songs==1:
             self.n_songs+=1
-            self.songs.append(Song(songs[0].song_file,songs[0].has_lp))
+            self.songs.append(Song(songs[0].song_file,songs[0].has_lp,lp_dir=songs[0].lp_dir))
 
     def unload(self):
         for song in self.songs:
@@ -225,13 +276,15 @@ class Record_Disc:
         #    print(round(time.time()-strt,2),round(song.volume,2),round(song.lp_blend,2))
         #print("")
         current_song=self.songs[self.current_song]
-        data=np.sum([song.get_next_chunk(chunk_size) for song in self.songs],axis=0)
+        data=np.sum(np.stack([song.get_next_chunk(chunk_size) for song in self.songs]),axis=0)
+        
         if current_song.remaining_playtime()<(self.fade_time_crossfade):
             self.skip_forward()
 
-        wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(self.wavering_phase)))
-        self.wavering_phase+=np.pi*(chunk_size/playback_sampling_rate)/wavering_cycle_length
-
+        # spikey: np.abs(np.sin(0.5*self.wavering_phase))
+        # wavey:  0.5*(np.sin(self.wavering_phase)+1)
+        wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(0.5*self.wavering_phase)))
+        self.wavering_phase+=2*np.pi*(chunk_size/playback_sampling_rate)/self.wavering_cycle_length
         return (self.volume*bezier(wavering_vol)*data)
 
     def skip_forward(self):
@@ -272,7 +325,7 @@ class Record_Disc:
 
 
 class Record_Player:
-    ampl_corr=2**15  # calibrated parameter to preserve volume during conversion from
+    ampl_corr=2**16  # calibrated parameter to preserve volume during conversion from
                      # librosas float-based stream to pyaudios integer-based playback
 
     def callback(self,in_data, chunk_size, time_info, status):
@@ -367,23 +420,46 @@ def interpret_state(obj):
 
     return {"main":main_state,"lp":lp_state}
 
+import soundfile as sf
+from scipy.signal import butter, lfilter
+def create_lowpass_file(input_file, output_file, cutoff=1000, order=2,):
+    if os.path.exists(input_file):
+        audio_data, samplerate = sf.read(input_file)
+        # apply butter-lowwpass filter
+        nyquist_freq = 0.5 * samplerate
+        normalized_cutoff = cutoff / nyquist_freq
+        b_coeff, a_coeff = butter(order, normalized_cutoff,
+                                  btype="lowpass", analog=False)
+
+        if len(audio_data.shape) == 2 and audio_data.shape[1] == 2:
+            left_channel = lfilter(b_coeff, a_coeff, audio_data[:, 0])
+            right_channel = lfilter(b_coeff, a_coeff, audio_data[:, 1])
+            filtered_data = np.column_stack((left_channel, right_channel))
+        else:
+            filtered_data = lfilter(b_coeff, a_coeff, audio_data)
+
+        sf.write(output_file, filtered_data, samplerate)
+
 
 # quick test
 if __name__=="__main__":
+    Buffered_Stream("../music/non-diegetic/Adventurous/Adventure Awaits.mp3",2,playback_chunk_size,playback_chunk_size,True)
+
 
     # play/pause, fx, crossfade
     fade_times_default=(2,2,5)
 
     with Record_Player() as P:  
-        P.add(Record_Disc([Song("../music/diegetic/other/Two Hornpipes (Music).mp3"),
+        P.add(Record_Disc([
                                     Song("../music/non-diegetic/Adventurous/Adventure Awaits.mp3"),
+                                    Song("../music/diegetic/other/Two Hornpipes (Music).mp3"),
                                     Song("../music/non-diegetic/Combat/Witcher 3 Megamix.mp3")],fade_times_default))
 
         time.sleep(3)
         P.sounds[0].play()
         while True:  
             time.sleep(6)
-            SM.sounds[0].toggle_lp() 
+            #SM.sounds[0].toggle_lp() 
             time.sleep(6)
-            SM.sounds[0].skip_forward()
+            #SM.sounds[0].skip_forward()
 

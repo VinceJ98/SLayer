@@ -1,4 +1,3 @@
-import pyaudio,pydub
 import os,sys,random,time
 import numpy as np
 from threading import Thread

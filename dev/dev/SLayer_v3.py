@@ -367,7 +367,11 @@ class GUI:
         for i in range(4):
             root.rowconfigure(i,weight=1)
 
-        style.theme_use("aqua")
+        try:
+            style.theme_use("aqua")
+        except:
+            print("Sytle 'aqua' not available. Reverting to system-default style - UI look may differ from the intended user experience.")
+
         style.configure('Custom.TLabelframe.Label', font=("Futura", 20))
 
         title=ttk.Label(root,text="SLayer 3.0", font=("LEMON MILK", 25,"bold"))
@@ -404,6 +408,8 @@ class GUI:
         self.master_controller=MasterController(self.player,self,master_frame,(0,0))
 
         root.protocol("WM_DELETE_WINDOW", self.close)
+
+
         root.mainloop()
     
     def close(self):

@@ -1,4 +1,3 @@
-import pyaudio,pydub
 import os,sys,random,time
 import numpy as np
 from threading import Thread
@@ -6,6 +5,7 @@ from PIL import Image, ImageTk
 import tkinter as tk
 from tkinter import ttk
 from tkinter import filedialog as fd
+import customtkinter as ctk
 import subprocess
 
 def get_mp3s_in_dir(path,nice_naming=False, return_subdirs=False):
@@ -26,7 +26,6 @@ def get_mp3s_in_dir(path,nice_naming=False, return_subdirs=False):
     if return_subdirs:
         files+=subdirs
     return files
-
 
 with open("file_data.csv","w") as f:
     f.write("")
