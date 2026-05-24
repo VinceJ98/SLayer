@@ -214,10 +214,14 @@ class Tag_Filter_Button(ctk.CTkButton):
         super().__init__(*args,**kwargs)
         self.song_selector=song_selector
         self.tag=tag
-        self.bind("<ButtonRelease-1>",command=self.toggle)
+        self.bind("<ButtonPress-1>",command=self.toggle)
         self.update_appearance()
 
     def toggle(self,event=None):
+        # block if a dropdown is open
+        if self.song_selector._td is not None:
+            return
+
         if self.tag in self.song_selector.active_tags:
             self.song_selector.active_tags.remove(self.tag)
         else:
@@ -273,6 +277,7 @@ class Song_Selector(ctk.CTkFrame):
                                         padx=5,pady=5)
 
         self.root=root
+        music_dir_path=pl.Path(music_dir)
 
         file_paths=get_mp3s_in_dir(music_dir,return_subdirs=True)
 
@@ -281,9 +286,19 @@ class Song_Selector(ctk.CTkFrame):
                 for c in cap_chars:
                     title=c.join([el.title() for el in title.split(c)])
                 return title
+            def get_relevant_parents(path):
+                res=[]
+                if path==music_dir_path:
+                    return res
+                for p in path.parents:
+                    if p==music_dir_path:
+                        return res
+                    res.append(p)
+                return res
             file_folder_tags=[]
             for path in file_paths:
-                tags={format_title(el.name) for el in path.parents[:-3]}
+                relevant_parents=get_relevant_parents(path)
+                tags={format_title(el.name) for el in relevant_parents}
                 if path.is_dir():
                     tags.add(format_title(path.name))
                 file_folder_tags.append(tags)
@@ -327,6 +342,10 @@ class Song_Selector(ctk.CTkFrame):
 
     def show_entries(self,tag_list):
         def update_task():
+            # save scroll-position
+            prev_obj_count=len(self.visible_entry_objs)
+            prev_scroll_view_pos=len(self.visible_entry_objs)*self.song_list_frame._parent_canvas.yview()[1]
+            prev_yview_w=self.song_list_frame._parent_canvas.yview()[1]-self.song_list_frame._parent_canvas.yview()[0]
             # erase all
             entry_objs_to_add = [self.song_name_to_entry[el] for el in self.get_tagged_songs(tag_list)]
             for el in self.visible_entry_objs:
@@ -341,8 +360,9 @@ class Song_Selector(ctk.CTkFrame):
                 for i,obj in enumerate(entry_objs_to_add):
                     obj.grid()
                     self.visible_entry_objs.append(obj)
-
-            self.song_list_frame._parent_canvas.yview_moveto(0.0)
+            # adjust scroll position if the prev. position is outside of the current list
+            if len(self.visible_entry_objs)<prev_scroll_view_pos:
+                self.song_list_frame._parent_canvas.yview_moveto(len(self.visible_entry_objs)/prev_obj_count-prev_yview_w)
             self.song_list_frame.update_idletasks()
 
             # show/hide scroll-bar depending on list-length
@@ -350,6 +370,7 @@ class Song_Selector(ctk.CTkFrame):
                 self.song_list_frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTkScrollbar"]["button_color"])
             else:
                 self.song_list_frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTkFrame"]["fg_color"])
+            print(self.song_list_frame._parent_canvas.yview(),self.song_list_frame.winfo_height(),self.song_list_frame._parent_canvas.winfo_height())
         self.root.after(10,update_task())
 
     def show_tag_buttons(self, tag_list):

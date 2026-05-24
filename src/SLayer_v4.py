@@ -1,11 +1,12 @@
 ## TODO
+# - Replace folder-playlist functionality with creating a playlist from the selected tags
+# - Add/Remove tags for multiple songs simultaneously
 # - Improved Playlist Player UI (jump forward and backward, song title display)
 # - Scalable UI
-# - Song Browser with Tagging Functionality
-# - Windows safe port (UI look and command line functionalities!)
 
 # -> C++ port (fmod, qt, qtquick/qml)
 # lost features from v2: two channel, max_minutes clipping, random starting point, yt-dlp integration
+
 
 import os,sys,random,time
 import numpy as np
@@ -17,7 +18,8 @@ ctk.set_appearance_mode("Dark")
 import pathlib as pl
 
 from Record_Player import Record_Player, Record_Disc, Song, interpret_state
-from Song_Selector import Song_Selector, get_mp3s_in_dir
+#from Song_Selector_Tags import Song_Selector, get_mp3s_in_dir
+from Song_Selector_Folders import Song_Selector, get_mp3s_in_dir
 
 # play/pause, fx, crossfade
 fade_times_default=(2,2,5)
@@ -294,13 +296,14 @@ class GUI:
     controller_cols=3
     def __init__(self, music_dir="../music/",autoset_tags_from_folders=False):
         root = ctk.CTk()
-        root.title('SLayer 4.0')
+        root.title('SLayer 4.1')
         self.root=root
         self.music_dir=music_dir
         self.lp_dir=os.path.join(self.music_dir,"_fx/")
 
         self.player=Record_Player()
-        self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
+        #self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
+        self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir)
 
         self.controllers=[]
         
