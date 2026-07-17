@@ -31,7 +31,7 @@ playback_chunk_size=5*1024   # sets how finely volume and effects fading can be 
                              # (5*1024 at standard rate means volume and effect fadings are updated about every 0.1s)
 
 class Buffered_Stream:
-    def __init__(self, song_file, block_length: int, frame_length, hop_length, mono):
+    def __init__(self, song_file, block_length: int, frame_length, hop_length):
         self.block_length=block_length
         self.frame_length=frame_length
 
@@ -39,18 +39,18 @@ class Buffered_Stream:
                          block_length=block_length,
                          frame_length=frame_length,
                          hop_length=frame_length,
-                         mono=True,
+                         mono=False,
                          fill_value=0.0)
 
         #self.filter=scipy.signal.butter(2, 500, 'low', fs=44100, output='sos')
         #self.buffer=scipy.signal.sosfilt(self.filter, self.buffer)
 
         self.buffer_it=0
-        self.buffer=next(self.stream)
+        self.buffer=next(self.stream).T
         self.load_next()
 
     def load_next(self):
-        self.next_buffer=next(self.stream, None)
+        self.next_buffer=next(self.stream, None).T
         
     def __iter__(self):
         return self
@@ -64,7 +64,6 @@ class Buffered_Stream:
                 return
             self.buffer=self.next_buffer
             Thread(target=self.load_next).start()
-            
         return ret
 
 
@@ -106,8 +105,7 @@ class Song:
             obj.stream = Buffered_Stream(obj.song_file,
                          block_length=10,
                          frame_length=obj.local_chunk_size,
-                         hop_length=obj.local_chunk_size,
-                         mono=True)
+                         hop_length=obj.local_chunk_size)
             if obj.has_lp:
                 try:
                     if not os.path.exists(obj.lp_dir):
@@ -181,7 +179,7 @@ class Song:
         if self.stream is not None and (not self.has_lp or self.lp_stream is not None):
             self.update_effects(chunk_size/playback_sampling_rate)
         if self.stream is None or (self.has_lp and self.lp_stream is None) or self.volume==0.0:
-            return np.zeros((chunk_size),dtype=np.float32)
+            return np.zeros((chunk_size,2),dtype=np.float32)
 
         try:
             next_main=next(self.stream)
@@ -190,13 +188,13 @@ class Song:
         except StopIteration:
             # reload automatically if the iterator stops returning
             self.load()
-            return np.zeros((chunk_size),dtype=np.float32)  
+            return np.zeros((chunk_size,2),dtype=np.float32)  
 
         # pad if returned chunks dont have enough samples (end of iterator)
         if len(next_main)!=self.local_chunk_size:
-            next_main=np.pad(next_main,(0,self.local_chunk_size-len(next_main)))
+            next_main=np.pad(next_main,((0,self.local_chunk_size-len(next_main)),(0,0)))
         if self.has_lp and len(next_lp)!=self.local_chunk_size:
-            next_lp=np.pad(next_lp,(0,self.local_chunk_size-len(next_lp)))
+            next_lp=np.pad(next_lp,((0,self.local_chunk_size-len(next_lp)),(0,0)))
 
         if self.has_lp:
             ret=(1-bezier(self.lp_blend))*next_main+bezier(self.lp_blend)*next_lp
@@ -204,7 +202,7 @@ class Song:
             ret=next_main
         
         self.needle+=self.local_chunk_size
-        
+
         if self.has_adavol and adaptive_volume_speed!=0.0:
             loudness=self.loudness_meter.integrated_loudness(ret)+50 # shift to positive definite
             # only update moving average if loudness is not too low (caused by silences in the audio)
@@ -219,7 +217,6 @@ class Song:
 
         if self.local_chunk_size!=playback_chunk_size:
             return np.interp(np.linspace(0,1,playback_chunk_size),np.linspace(0,1,self.local_chunk_size),ret)
-
         return ret
 
     def update_effects(self,time_step):
@@ -326,15 +323,14 @@ class Record_Disc:
 
 
 class Record_Player:
-    ampl_corr=2**16  # calibrated parameter to preserve volume during conversion from
-                     # librosas float-based stream to pyaudios integer-based playback
-
     def callback(self,in_data, chunk_size, time_info, status):
         if len(self.sounds)==0:
-            data = np.zeros((chunk_size),dtype=np.int16)
+            data = np.zeros((chunk_size,2),dtype=np.float32)
         else:
-            data = (bezier(self.master_vol)*self.ampl_corr*np.sum([sound.get_next_chunk(chunk_size) for sound in self.sounds],axis=0)).astype(np.int16)
-        return (data.tobytes(), pyaudio.paContinue)
+            data = bezier(self.master_vol)*np.sum([sound.get_next_chunk(chunk_size) for sound in self.sounds],axis=0)
+        data=np.clip(data,-1,1)
+        data=data.astype(np.float32,copy=False).flatten().tobytes() # convert to required pyaudio format
+        return (data, pyaudio.paContinue)
 
     def __init__(self, has_adavol=False, wavering_amplitude=0.0):
         self.master_vol=1.0
@@ -343,8 +339,8 @@ class Record_Player:
         self.sounds=[]
 
         self.p = pyaudio.PyAudio()
-        self.stream = self.p.open(format=self.p.get_format_from_width(2),
-                        channels=1, 
+        self.stream = self.p.open(format=pyaudio.paFloat32,
+                        channels=2, 
                         rate=playback_sampling_rate,
                         output=True,
                         stream_callback=self.callback,
@@ -444,7 +440,7 @@ def create_lowpass_file(input_file, output_file, cutoff=1000, order=2,):
 
 # quick test
 if __name__=="__main__":
-    Buffered_Stream("../music/non-diegetic/Adventurous/Adventure Awaits.mp3",2,playback_chunk_size,playback_chunk_size,True)
+    Buffered_Stream("../music/Adventurous/Adventure Awaits.mp3",2,playback_chunk_size,playback_chunk_size)
 
 
     # play/pause, fx, crossfade
@@ -452,9 +448,9 @@ if __name__=="__main__":
 
     with Record_Player() as P:  
         P.add(Record_Disc([
-                                    Song("../music/non-diegetic/Adventurous/Adventure Awaits.mp3"),
-                                    Song("../music/diegetic/other/Two Hornpipes (Music).mp3"),
-                                    Song("../music/non-diegetic/Combat/Witcher 3 Megamix.mp3")],fade_times_default))
+                                    Song("../music/Adventurous/Adventure Awaits.mp3"),
+                                    Song("../music/Other/Two Hornpipes (Music).mp3"),
+                                    Song("../music/Combat/Witcher 3 Megamix.mp3")],fade_times_default))
 
         time.sleep(3)
         P.sounds[0].play()

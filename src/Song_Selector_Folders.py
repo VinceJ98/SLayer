@@ -79,12 +79,15 @@ class Selector_Node(ctk.CTkFrame):
         self.path = path
         self.load_cmd = load_cmd
 
+        prefix = "▼ " if self.children_data else ""
+        self.text=prefix + path.stem
+
         self.single_click_job = None
 
-        prefix = "▼ " if self.children_data else ""
+        
         self.button = ctk.CTkButton(
             self,
-            text=prefix + path.name,
+            text=self.text,
             anchor="w",
             height=30,
             corner_radius=10,
@@ -98,7 +101,7 @@ class Selector_Node(ctk.CTkFrame):
 
         self.button.pack(
             fill="x",
-            padx=(self.padding+self.depth * self.INDENT, self.padding),
+            padx=(self.depth * self.INDENT, self.padding),
             pady=self.padding
         )
 
@@ -133,25 +136,119 @@ class Selector_Node(ctk.CTkFrame):
             )
         else:
             self.children_frame.pack_forget()
-            self.button.configure(
-                text=self.button.cget("text").replace("▼", "▶")
-            )
+            self.button.configure(text=self.button.cget("text").replace("▼", "▶"))
 
-class Song_Selector(ctk.CTkScrollableFrame):
+    prev_query=""
+    was_minimized=True
+    def filter(self,query,parent_matched=False):
+
+        if self.prev_query.lower() not in query.lower():
+            self.reset()
+        self.prev_query=query.lower()
+
+        self_matched=False
+        if query.lower() in self.text.lower():
+            self_matched=True
+        else:
+            self.button.configure(text_color="grey",state='disabled')
+
+        child_matched=False
+        for cnode in self.child_nodes:
+            child_matched = cnode.filter(query.lower(),parent_matched=self_matched) or child_matched
+
+        # one of the children matched the query, so we have to expand
+        if child_matched:
+            if not self.expanded:
+                was_minimized=True
+                self.toggle()
+        elif not self_matched:
+            self.pack_forget()
+        return self_matched or child_matched
+
+    def reset(self):
+        self.button.configure(text_color=("black", "white"),state="normal")
+        self.pack(fill="x")
+        if self.was_minimized and self.expanded:
+            self.toggle()
+
+        for cnode in self.child_nodes:
+            cnode.reset()
+
+
+class Song_Selector(ctk.CTkFrame):
+
+    def filter(self,query):
+        for node in self.root_nodes:
+            node.filter(query)
+
+    def reset(self):
+        for node in self.root_nodes:
+            node.reset()
+
     def __init__(self, root, load_cmd, music_dir="../music/"):
-        super().__init__(root, fg_color="transparent")
+        super().__init__(root)
 
-        tree = get_file_tree(path="../music/",filter_fct=lambda p: (p.name[0]!="_" and p.name[0]!=".") and (p.is_dir() or p.name.split(".")[-1]=="mp3"))
+        self.search_box = ctk.CTkFrame(self,fg_color="transparent")
+        self.search_field = ctk.CTkEntry(self.search_box,placeholder_text="Search...")
 
+        #def unfocus_entry(event):
+            # If the click was not inside the entry
+        #    if event.widget != self.search_field:
+        #        self.focus_set()
+        #self.bind("<Button-1>", unfocus_entry)
+        
+        def clear_text():
+            self.search_field.delete(0, "end")
+            self.clear_search_button.pack_forget()
+            self.reset()
+
+        def text_entered_event(event=None):
+            search_text=self.search_field.get()
+
+            if search_text:
+                # filter and display songs
+                self.filter(search_text)
+
+                # display clear-text button if there is text in the field
+                if not self.clear_search_button.winfo_ismapped():
+                    self.clear_search_button.pack(side="right", padx=5)
+            else:
+                self.clear_search_button.pack_forget()
+                self.reset()
+
+        self.clear_search_button = ctk.CTkButton(
+            self.search_box,
+            text="✕",
+            width=28,
+            command=clear_text,
+            fg_color="transparent",
+            text_color=("grey50","white"),
+            border_width=0,
+        )
+
+        self.search_field.bind("<KeyRelease>", text_entered_event)
+        self.search_field.pack(side=ctk.LEFT,expand=True,fill="x")
+        #self.clear_search_button.pack(side=ctk.LEFT)
+        #self.clear_search_button.place(relx=0.95, rely=0.5, anchor="center")
+        self.search_box.pack(side=ctk.TOP,fill="x",padx=10,pady=(10,5))
+
+        self.folder_selector=ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.folder_selector.pack(side=ctk.TOP,expand=True,fill="both",padx=(5,10),pady=(0,5))
+
+        tree = get_file_tree(path=music_dir,filter_fct=lambda p: (p.name[0]!="_" and p.name[0]!=".") and (p.is_dir() or p.name.split(".")[-1]=="mp3"))
+        self.root_nodes =[]
+        #self.entry_dict={}
         for item in tree["children"]:
             node = Selector_Node(
-                self,
+                self.folder_selector,
                 path=item["path"],
                 load_cmd=load_cmd,
                 children=item.get("children", [])
             )
-
             node.pack(fill="x")
+            self.root_nodes.append(node)
+
+            #self.entry_dict.update({item["path"].stem:node})
 
 if __name__=="__main__":
     ctk.set_appearance_mode("dark")

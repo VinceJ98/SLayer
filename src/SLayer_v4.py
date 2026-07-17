@@ -1,6 +1,6 @@
 ## TODO
-# - Replace folder-playlist functionality with creating a playlist from the selected tags
-# - Add/Remove tags for multiple songs simultaneously
+# - Fix too long Song-Titles
+# - Create Plaliyst from selecting multiple entries
 # - Improved Playlist Player UI (jump forward and backward, song title display)
 # - Scalable UI
 
@@ -35,6 +35,13 @@ icon_folder=os.path.join(base_path,"icons/")
 
 class Sound_Controller(ctk.CTkFrame):
     img_size=40
+    hw_ratio=1/3
+    default_width=240
+    scale=1
+
+    width=default_width * scale
+    height=default_width*hw_ratio * scale
+
     ## Play Button
     def toggle(self,event=None):
         if not self.busy and self.disc is not None:
@@ -55,7 +62,7 @@ class Sound_Controller(ctk.CTkFrame):
             self.disc.toggle_lp()
 
     def __init__(self, root, gui, player, song_path, has_lp=True, *args, **kwargs):
-        super().__init__(root,*args,**kwargs)
+        super().__init__(root,*args,**kwargs, width=self.width, height=self.height)
 
         self.root=root
         self.gui=gui
@@ -75,7 +82,7 @@ class Sound_Controller(ctk.CTkFrame):
 
         song_path=pl.Path(song_path) # convert str-path to pathlib object for easier handling
         self.sound_title=ctk.CTkLabel(self,text=song_path.stem + ("/" if song_path.is_dir() else ""),font=("Arial", 15))
-        self.sound_title.grid(column=0,row=0,columnspan=4,pady=(5,0))
+        self.sound_title.grid(column=0,row=0,columnspan=4,pady=(5,0),padx=(10,10))
 
         self.play_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"play_blue.png")),size=(self.img_size,self.img_size))
         self.pause_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"pause_black.png")),size=(self.img_size,self.img_size))
@@ -167,6 +174,13 @@ class Sound_Controller(ctk.CTkFrame):
 
 class Master_Controller(ctk.CTkFrame):
     img_size=50
+    hw_ratio=1/4
+    default_width=340
+    scale=1
+
+    width=default_width * scale
+    height=default_width*hw_ratio * scale
+
     ## Play Button
     def pause_play(self,event):
         for slot in self.GUI.controllers:
@@ -198,7 +212,8 @@ class Master_Controller(ctk.CTkFrame):
 
 
     def __init__(self, root, player, GUI,*args,**kwargs):
-        super().__init__(root,*args,**kwargs)
+        super().__init__(root,*args,**kwargs, width=self.width, height=self.height)
+        self.grid_propagate(False)
         self.player=player
         self.GUI=GUI
 
@@ -289,84 +304,109 @@ class Master_Controller(ctk.CTkFrame):
         self.wavering_slider.set(0.5)
         wavering_slider_changed(0.5)
         
-padding=16
 
 class GUI:
+    padding=16
+
     max_controllers=20
     controller_cols=3
+    
     def __init__(self, music_dir="../music/",autoset_tags_from_folders=False):
         root = ctk.CTk()
-        root.title('SLayer 4.1')
+        root.title('Sound Layer')
         self.root=root
         self.music_dir=music_dir
         self.lp_dir=os.path.join(self.music_dir,"_fx/")
 
-        self.player=Record_Player()
-        #self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
-        self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir)
-
         self.controllers=[]
-        
-        root.columnconfigure(0,weight=1, uniform="equal")
+        self.player=Record_Player()
+
+        root.columnconfigure(0,weight=1, uniform="equal", minsize=200)
         root.columnconfigure(1,weight=2, uniform="equal")
         root.rowconfigure(0,weight=1, uniform="equal")
 
+        #self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
+        self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir)
+        self.song_selector.grid(row=0,column=0,sticky="nsew",padx=(self.padding,self.padding/2),pady=self.padding)
+
         self.side_frame=ctk.CTkFrame(root,fg_color="transparent")
-        self.title=ctk.CTkLabel(self.side_frame,text="SLAYER 4.0", font=("Arial Black", 32,"bold"))
+        self.side_frame.columnconfigure(0,weight=1, uniform="equal")
+        self.side_frame.rowconfigure(0,weight=1, uniform="equal")
+        self.side_frame.rowconfigure(1,weight=6, uniform="equal")
+        self.side_frame.grid(row=0,column=1,sticky="nsew",padx=(self.padding/2,self.padding),pady=self.padding)
+
+        self.top_bar=ctk.CTkFrame(self.side_frame,fg_color="transparent")
+        self.top_bar.columnconfigure(0,weight=1,uniform="equal")
+        self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+        self.top_bar.rowconfigure(0,weight=1)
+        self.top_bar.grid(row=0,column=0,sticky="nsew",)
+
+        self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(180,80))
+        self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="")
+        #ctk.CTkLabel(self.side_frame,text="SLAYER 4.1", font=("Arial Black", 32,"bold"))
+        self.title.grid(row=0,column=0,pady=(0,10),stick="nsew")
+
+        self.master_controller=Master_Controller(self.top_bar,self.player, self)
+        self.master_controller.grid(row=0,column=1,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="")
+        
         self.controllers_frame=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color="transparent",border_width=3)
         self.controllers_frame._scrollbar.grid_configure(padx=(0, 10))
         self.controllers_frame._scrollbar.configure(width=15,height=0)
         # make invisible and enable later when needed
         self.controllers_frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTk"]["fg_color"])
-
-        self.song_selector.grid(row=0,column=0,sticky="nsew",padx=(padding,padding/2),pady=padding)
-        self.side_frame.grid(row=0,column=1,sticky="nsew",padx=(padding/2,padding),pady=padding)
-        
-        self.side_frame.columnconfigure(0,weight=1, uniform="equal")
-        self.side_frame.columnconfigure(1,weight=1, uniform="equal")
-        self.side_frame.rowconfigure(0,weight=1, uniform="equal")
-        self.side_frame.rowconfigure(1,weight=6, uniform="equal")
-
-        self.title.grid(row=0,column=0,pady=(0,10))
-        self.master_controller=Master_Controller(self.side_frame,self.player, self)
-        self.master_controller.grid(row=0,column=1,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="nse")
-        self.controllers_frame.grid(row=1,column=0,columnspan=2,sticky="nsew")
-
         for i in range(self.controller_cols):
             self.controllers_frame.columnconfigure(i,weight=1,uniform="equal")
+        self.controllers_frame.grid(row=1,column=0,sticky="nsew")
 
-        self.resize_after_id=None
 
-        #self.size=(self.root.winfo_width(),self.root.winfo_height())
-        #self.song_selector.bind("<Configure>", self.on_resize, add="+")
+        self.size=(0,0)
+        self.song_selector.bind("<Configure>", self.on_resize, add="+")
 
         root.protocol("WM_DELETE_WINDOW", self.destroy)
-
         root.state("zoomed")
+        self.on_resize(None)
+
         root.mainloop()
 
-    """
     def on_resize(self, event):
-        #print((self.root.winfo_width(),self.root.winfo_height()),"\n",(self.root.winfo_reqwidth(),self.root.winfo_reqheight()),"\n")
-        if (self.root.winfo_width()==self.size[0] and self.root.winfo_height()==self.size[1]):
-            return event
+        #if (self.root.winfo_width()==self.size[0] and self.root.winfo_height()==self.size[1]):
+        #    return event
+
+        # force the frames to update their sizes first before calculating if we need to adjust
+        self.top_bar.update_idletasks()
+        self.controllers_frame.update_idletasks() 
         self.size=(self.root.winfo_width(),self.root.winfo_height())
 
-        if self.resize_after_id is not None:
-            self.root.after_cancel(self.resize_after_id)
+        # show/hide logo depending on the space available
+        if self.title.winfo_ismapped() and self.top_bar.winfo_width() < 1.2*(self.master_controller.width + 180 + 40):
+            self.title.grid_forget()
+            self.top_bar.columnconfigure(0,weight=0,uniform="")
+            self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+        elif not self.title.winfo_ismapped() and self.top_bar.winfo_width() > 1.2*(self.master_controller.width + 180 + 40) :
+            self.title.grid(row=0,column=0,pady=(0,10),sticky="nsew")
+            self.top_bar.columnconfigure(0,weight=1,uniform="equal")
+            self.top_bar.columnconfigure(1,weight=1,uniform="equal")
 
-        # Update Tag-Columns
-        self.resize_after_id = self.root.after(10, self.song_selector.show_tag_buttons(self.song_selector.gather_available_tags()))
-    """
+        # adjust number of controller columns
+        if self.controllers:
+            prev_cols=self.controller_cols
+            self.controller_cols=max(1,int(np.floor((self.controllers_frame.winfo_width())/(self.controllers[0].width+1.2*self.padding))))
+            
+            if prev_cols!=self.controller_cols:
+                for i in range(max(prev_cols,self.controller_cols)):
+                    self.controllers_frame.columnconfigure(i,weight=1 if i<self.controller_cols else 0,uniform="equal" if i<self.controller_cols else "")
+                for i,sc in enumerate(self.controllers):
+                    self.place_controller(sc,i)
 
     def place_controller(self,sc,slot_id):
         row=int(slot_id/self.controller_cols)
         col=slot_id%self.controller_cols
         sc.grid(row=row,column=col, 
-                padx=(padding if col==0 else padding/2, padding if col==(self.controller_cols-1) else padding/2),
-                pady=(padding if row==0 else padding/2, padding if row==int(slot_id/self.controller_cols) else padding/2),
+                padx=(self.padding if col==0 else self.padding/2, self.padding if col==(self.controller_cols-1) else self.padding/2),
+                pady=(self.padding if row==0 else self.padding/2, self.padding if row==int(slot_id/self.controller_cols) else self.padding/2),
                 ipadx=5,
-                ipady=5
+                ipady=5,
+                sticky="nsew"
                 )
         self.controllers_frame.update_idletasks()
         
@@ -385,6 +425,8 @@ class GUI:
             sc=Sound_Controller(self.controllers_frame,self,self.player,path,has_lp=True)
             self.controllers.append(sc)
             self.place_controller(sc,slot_id)
+            if len(self.controllers)==1: # call resize if this is the first controller we add
+                self.on_resize(None)
 
         self.root.after(10,task())
 
@@ -434,7 +476,7 @@ class FolderSelector:
     outer_padding=30
     def __init__(self):
         root = ctk.CTk()
-        root.title('SLayer 4.0 - Folder Selection')
+        root.title('SLayer 4.1 - Folder Selection')
         self.root=root
 
         # Set window size
@@ -463,7 +505,7 @@ class FolderSelector:
         """
 
         self.pretitle=ctk.CTkLabel(root,text="Welcome to", font=("Arial", 14))
-        self.title=ctk.CTkLabel(root,text="SLAYER 4.0", font=("Arial Black", 16,"bold"))
+        self.title=ctk.CTkLabel(root,text="SLAYER 4.1", font=("Arial Black", 16,"bold"))
         self.folder_text = ctk.CTkLabel(root, text="Select a folder\nwith mp3-files to load")
         self.folder_button = ctk.CTkButton(root, text="Open Folder", command=self.select_folder)
         self.pretitle.pack(padx=self.outer_padding,pady=(self.outer_padding,0))
