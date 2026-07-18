@@ -322,7 +322,7 @@ class GUI:
         self.player=Record_Player()
 
         root.columnconfigure(0,weight=1, uniform="equal", minsize=200)
-        root.columnconfigure(1,weight=2, uniform="equal")
+        root.columnconfigure(1,weight=3, uniform="equal")
         root.rowconfigure(0,weight=1, uniform="equal")
 
         #self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
@@ -331,23 +331,24 @@ class GUI:
 
         self.side_frame=ctk.CTkFrame(root,fg_color="transparent")
         self.side_frame.columnconfigure(0,weight=1, uniform="equal")
-        self.side_frame.rowconfigure(0,weight=1, uniform="equal")
+        self.side_frame.rowconfigure(0,weight=1, uniform="equal",minsize=90)
         self.side_frame.rowconfigure(1,weight=6, uniform="equal")
         self.side_frame.grid(row=0,column=1,sticky="nsew",padx=(self.padding/2,self.padding),pady=self.padding)
 
         self.top_bar=ctk.CTkFrame(self.side_frame,fg_color="transparent")
         self.top_bar.columnconfigure(0,weight=1,uniform="equal")
-        self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+        #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
         self.top_bar.rowconfigure(0,weight=1)
-        self.top_bar.grid(row=0,column=0,sticky="nsew",)
+        self.top_bar.grid(row=0,column=0,sticky="nsew")
 
-        self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(180,80))
+        self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(160,70))
         self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="")
         #ctk.CTkLabel(self.side_frame,text="SLAYER 4.1", font=("Arial Black", 32,"bold"))
-        self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
+        #self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
+        self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)
 
         self.master_controller=Master_Controller(self.top_bar,self.player, self)
-        self.master_controller.grid(row=0,column=1,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="e")
+        self.master_controller.grid(row=0,column=0,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="e")
         
         self.controllers_frame=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color="transparent",border_width=3)
         self.controllers_frame._scrollbar.grid_configure(padx=(0, 10))
@@ -379,14 +380,14 @@ class GUI:
 
         # show/hide logo depending on the space available
         if self.title.winfo_ismapped() and self.top_bar.winfo_width() < 1.2*(self.master_controller.width + 180 + 40):
-            self.title.grid_forget()
-            self.top_bar.columnconfigure(0,weight=0,uniform="")
-            self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+            self.title.place_forget()
+            #self.top_bar.columnconfigure(0,weight=0,uniform="")
+            #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
             self.master_controller.grid_configure(sticky="")
         elif not self.title.winfo_ismapped() and self.top_bar.winfo_width() > 1.2*(self.master_controller.width + 180 + 40) :
-            self.title.grid(row=0,column=0,pady=(0,10),sticky="nsew")
-            self.top_bar.columnconfigure(0,weight=1,uniform="equal")
-            self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+            self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)#(row=0,column=0,pady=(0,10),sticky="nsew")
+            #self.top_bar.columnconfigure(0,weight=1,uniform="equal")
+            #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
             self.master_controller.grid_configure(sticky="e")
 
         # adjust number of controller columns
@@ -408,7 +409,7 @@ class GUI:
                 pady=(self.padding if row==0 else self.padding/2, self.padding if row==int(slot_id/self.controller_cols) else self.padding/2),
                 ipadx=5,
                 ipady=5,
-                sticky="nsew"
+                sticky=""
                 )
         self.controllers_frame.update_idletasks()
         
