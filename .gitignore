@@ -3,3 +3,5 @@ music-archive/**
 **.app
 .DS_Store
 **/__pycache__/
+src/dist/**
+src/build/**
