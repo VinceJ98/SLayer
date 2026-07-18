@@ -125,26 +125,28 @@ class Selector_Node(ctk.CTkFrame):
             node.pack(fill="x")
             self.child_nodes.append(node)
 
-        self.toggle()
+        self.collapse()
 
     def toggle(self):
-        self.expanded = not self.expanded
-        if self.expanded:
-            self.children_frame.pack(fill="x")
-            self.button.configure(
-                text=self.button.cget("text").replace("▶", "▼")
-            )
+        if not self.expanded:
+            self.expand()
         else:
-            self.children_frame.pack_forget()
-            self.button.configure(text=self.button.cget("text").replace("▼", "▶"))
+            self.collapse()
 
-    prev_query=""
-    was_minimized=True
-    def filter(self,query,parent_matched=False):
+    def collapse(self):
+        self.children_frame.pack_forget()
+        self.button.configure(text=self.button.cget("text").replace("▼", "▶"))
+        self.expanded=False
 
-        if self.prev_query.lower() not in query.lower():
-            self.reset()
-        self.prev_query=query.lower()
+    def expand(self):
+        self.children_frame.pack(fill="x")
+        self.button.configure(
+            text=self.button.cget("text").replace("▶", "▼")
+        )
+        self.expanded=True
+
+    def filter(self,query):
+        #self.pre_filter_expanded=self.expanded
 
         self_matched=False
         if query.lower() in self.text.lower():
@@ -154,13 +156,15 @@ class Selector_Node(ctk.CTkFrame):
 
         child_matched=False
         for cnode in self.child_nodes:
-            child_matched = cnode.filter(query.lower(),parent_matched=self_matched) or child_matched
+            child_matched = cnode.filter(query.lower()) or child_matched
 
         # one of the children matched the query, so we have to expand
         if child_matched:
             if not self.expanded:
-                was_minimized=True
-                self.toggle()
+                self.expand()
+        elif self_matched and not child_matched:
+            if self.expanded:
+                self.collapse()
         elif not self_matched:
             self.pack_forget()
         return self_matched or child_matched
@@ -168,22 +172,34 @@ class Selector_Node(ctk.CTkFrame):
     def reset(self):
         self.button.configure(text_color=("black", "white"),state="normal")
         self.pack(fill="x")
-        if self.was_minimized and self.expanded:
-            self.toggle()
 
+        for cnode in self.child_nodes:
+            cnode.pack_forget()
         for cnode in self.child_nodes:
             cnode.reset()
 
+        if self.expanded:
+            self.collapse()
+
 
 class Song_Selector(ctk.CTkFrame):
-
+    prev_query=""
     def filter(self,query):
+        self.folder_selector._parent_canvas.yview_moveto(0.0)
+
+        # don't need to reset if the filter is only a more narrow subset of the previous query
+        if self.prev_query.lower() not in query.lower():
+            self.reset()
+        self.prev_query = query
+
         for node in self.root_nodes:
             node.filter(query)
 
     def reset(self):
         for node in self.root_nodes:
+            node.pack_forget()
             node.reset()
+            
 
     def __init__(self, root, load_cmd, music_dir="../music/"):
         super().__init__(root)

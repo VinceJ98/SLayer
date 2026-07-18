@@ -174,8 +174,8 @@ class Sound_Controller(ctk.CTkFrame):
 
 class Master_Controller(ctk.CTkFrame):
     img_size=50
-    hw_ratio=1/4
-    default_width=340
+    hw_ratio=1/3.5
+    default_width=280
     scale=1
 
     width=default_width * scale
@@ -233,14 +233,14 @@ class Master_Controller(ctk.CTkFrame):
         self.fx_button.grid(column=1, row=0,padx=(2,2))
         self.fx_button.bind("<Button-1>", self.toggle_lp)
         
-        self.adavol_black_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"av_black.png")),size=(self.img_size,self.img_size))
-        self.adavol_blue_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"av_blue.png")),size=(self.img_size,self.img_size))
-        self.adavol_button=ctk.CTkLabel(self, text=None, image=self.adavol_blue_image if self.player.has_adavol else self.adavol_black_image)
-        self.adavol_button.grid(column=2, row=0,padx=(2,15))
-        self.adavol_button.bind("<Button-1>", self.toggle_adavol)
+        #self.adavol_black_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"av_black.png")),size=(self.img_size,self.img_size))
+        #self.adavol_blue_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"av_blue.png")),size=(self.img_size,self.img_size))
+        #self.adavol_button=ctk.CTkLabel(self, text=None, image=self.adavol_blue_image if self.player.has_adavol else self.adavol_black_image)
+        #self.adavol_button.grid(column=2, row=0,padx=(2,15))
+        #self.adavol_button.bind("<Button-1>", self.toggle_adavol)
 
         self.output_panel = ctk.CTkFrame(self, fg_color="transparent")
-        self.output_panel.grid(row=0,column=3,padx=(2,15))
+        self.output_panel.grid(row=0,column=2,padx=(2,15))
         self.output_panel.rowconfigure(0,weight=1)
         self.output_panel.rowconfigure(1,weight=1)
         self.output_panel.columnconfigure(0,weight=1)
@@ -344,10 +344,10 @@ class GUI:
         self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(180,80))
         self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="")
         #ctk.CTkLabel(self.side_frame,text="SLAYER 4.1", font=("Arial Black", 32,"bold"))
-        self.title.grid(row=0,column=0,pady=(0,10),stick="nsew")
+        self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
 
         self.master_controller=Master_Controller(self.top_bar,self.player, self)
-        self.master_controller.grid(row=0,column=1,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="")
+        self.master_controller.grid(row=0,column=1,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="e")
         
         self.controllers_frame=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color="transparent",border_width=3)
         self.controllers_frame._scrollbar.grid_configure(padx=(0, 10))
@@ -382,10 +382,12 @@ class GUI:
             self.title.grid_forget()
             self.top_bar.columnconfigure(0,weight=0,uniform="")
             self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+            self.master_controller.grid_configure(sticky="")
         elif not self.title.winfo_ismapped() and self.top_bar.winfo_width() > 1.2*(self.master_controller.width + 180 + 40) :
             self.title.grid(row=0,column=0,pady=(0,10),sticky="nsew")
             self.top_bar.columnconfigure(0,weight=1,uniform="equal")
             self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+            self.master_controller.grid_configure(sticky="e")
 
         # adjust number of controller columns
         if self.controllers:
@@ -476,7 +478,7 @@ class FolderSelector:
     outer_padding=30
     def __init__(self):
         root = ctk.CTk()
-        root.title('SLayer 4.1 - Folder Selection')
+        root.title('SLayer - Folder Selection')
         self.root=root
 
         # Set window size
@@ -505,7 +507,7 @@ class FolderSelector:
         """
 
         self.pretitle=ctk.CTkLabel(root,text="Welcome to", font=("Arial", 14))
-        self.title=ctk.CTkLabel(root,text="SLAYER 4.1", font=("Arial Black", 16,"bold"))
+        self.title=ctk.CTkLabel(root,text="SOUND LAYER", font=("Arial Black", 16,"bold"))
         self.folder_text = ctk.CTkLabel(root, text="Select a folder\nwith mp3-files to load")
         self.folder_button = ctk.CTkButton(root, text="Open Folder", command=self.select_folder)
         self.pretitle.pack(padx=self.outer_padding,pady=(self.outer_padding,0))

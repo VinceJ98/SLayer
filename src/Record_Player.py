@@ -122,8 +122,7 @@ class Song:
                     obj.lp_stream = Buffered_Stream(lp_path,
                                  block_length=10,
                                  frame_length=obj.local_chunk_size,
-                                 hop_length=obj.local_chunk_size,
-                                 mono=True)
+                                 hop_length=obj.local_chunk_size)
                 except Exception as e:
                     print("Something went wrong while creating a low-pass variant of {}. Low-pass effect for this song will be unavailable.\n(Error message: {})".format(obj.song_file,e))
                     self.has_lp=False
@@ -216,7 +215,7 @@ class Song:
         ret=bezier(self.volume)*ada_vol_corr*ret
 
         if self.local_chunk_size!=playback_chunk_size:
-            return np.interp(np.linspace(0,1,playback_chunk_size),np.linspace(0,1,self.local_chunk_size),ret)
+            ret = np.stack([np.interp(np.linspace(0,1,playback_chunk_size),np.linspace(0,1,self.local_chunk_size),ret[:,ch]) for ch in range(ret.shape[1])],axis=-1)
         return ret
 
     def update_effects(self,time_step):
@@ -279,9 +278,8 @@ class Record_Disc:
         if current_song.remaining_playtime()<(self.fade_time_crossfade):
             self.skip_forward()
 
-        # spikey: np.abs(np.sin(0.5*self.wavering_phase))
-        # wavey:  0.5*(np.sin(self.wavering_phase)+1)
-        wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(0.5*self.wavering_phase)))
+        #wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(0.5*self.wavering_phase)))  # spiky
+        wavering_vol=1-self.wavering_amplitude*0.5*(np.sin(self.wavering_phase)+1)         # wavy
         self.wavering_phase+=2*np.pi*(chunk_size/playback_sampling_rate)/self.wavering_cycle_length
         return (self.volume*bezier(wavering_vol)*data)
 
@@ -332,7 +330,7 @@ class Record_Player:
         data=data.astype(np.float32,copy=False).flatten().tobytes() # convert to required pyaudio format
         return (data, pyaudio.paContinue)
 
-    def __init__(self, has_adavol=False, wavering_amplitude=0.0):
+    def __init__(self, has_adavol=True, wavering_amplitude=0.0):
         self.master_vol=1.0
         self.has_adavol=has_adavol
         self.wavering_amplitude=wavering_amplitude
