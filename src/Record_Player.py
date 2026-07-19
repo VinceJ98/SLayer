@@ -69,7 +69,7 @@ class Buffered_Stream:
 
 reload_on_pause_time=5 # reload if paused less than this number of seconds before the song ends
 class Song:
-    def __init__(self, song_file, has_lp=False, blocking_load=False, lp_dir="../music/_fx/"):
+    def __init__(self, song_file, has_lp=False, blocking_load=False, lp_dir="_fx"):
         if not type(song_file) is str:
             song_file=str(song_file)
         self.song_file=song_file
@@ -123,9 +123,17 @@ class Song:
                                  block_length=10,
                                  frame_length=obj.local_chunk_size,
                                  hop_length=obj.local_chunk_size)
+                # catch and don't raise exception here since we allow songs without lp-effect
                 except Exception as e:
                     print("Something went wrong while creating a low-pass variant of {}. Low-pass effect for this song will be unavailable.\n(Error message: {})".format(obj.song_file,e))
                     self.has_lp=False
+
+        # check we can read valid data from the file
+        try:
+            lbr.get_duration(path=self.song_file)
+        except Exception as e:
+            print("Failed to read basic data from {} - File may be corrupted or unreadable.)".format(self.song_file))
+            raise e
 
         thr = Thread(target=load_task,args=(self,))
         thr.start()
@@ -263,6 +271,10 @@ class Record_Disc:
         if self.n_songs==1:
             self.n_songs+=1
             self.songs.append(Song(songs[0].song_file,songs[0].has_lp,lp_dir=songs[0].lp_dir))
+
+    @property
+    def has_lp(self):
+        return all([s.has_lp for s in self.songs])
 
     def unload(self):
         for song in self.songs:

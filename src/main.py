@@ -55,7 +55,7 @@ class Sound_Controller(ctk.CTkFrame):
             
     ## FX Button
     def toggle_lp(self,event=None):
-        if not self.busy and self.disc is not None:
+        if not self.busy and self.disc is not None and self.disc.has_lp:
             if interpret_state(self.disc)["lp"] in ("inactive","deactivating"):
                 self.fx_button.configure(image=self.fx_image)
             else:
@@ -137,7 +137,6 @@ class Sound_Controller(ctk.CTkFrame):
         self.gui.remove_controller(self)
 
     def load_song(self, path):
-        
         try:
             # if path is a file
             if path.is_file():
@@ -160,8 +159,8 @@ class Sound_Controller(ctk.CTkFrame):
             self.player.add(self.disc)
 
         except Exception as e:
-            self.root.after(0,lambda: self.gui.show_error_message("There was a problem loading\n{}".format(path)))
-            print("There was a problem loading {} - Exception {}".format(path,e))
+            self.root.after(0,lambda: self.gui.show_error_message("A problem occured while loading \"{}\"\nUnable to open file...".format(path.name)))
+            print("A problem occured while loading {} - Exception {}".format(path,e))
             self.root.after(0,self.destroy)
             return
 
@@ -171,7 +170,8 @@ class Sound_Controller(ctk.CTkFrame):
         # dont change gui elements in a thread but delegate to the main thred
         def activate():
             self.play_button.configure(image=self.play_image)
-            self.fx_button.configure(image=self.noFx_image)
+            if self.disc.has_lp:
+                self.fx_button.configure(image=self.noFx_image)
             self.remove_button.configure(image=self.remove_image)
             self.slider.configure(state="normal")
             self.slider.set(0.5)
@@ -327,7 +327,7 @@ class GUI:
         root.title('Sound Layer')
         self.root=root
         self.music_dir=music_dir
-        self.lp_dir=os.path.join(self.music_dir,"_fx/")
+        self.lp_dir=os.path.join(self.music_dir,"_fx")
 
         self.controllers=[]
         self.player=Record_Player()
@@ -467,7 +467,7 @@ class GUI:
     def show_error_message(self, msg, duration=5000):
         # Create the label
         error_label = ctk.CTkLabel(self.root, text=msg, padx=20, pady=20, fg_color=ctk.ThemeManager.theme["CTkFrame"]["border_color"], text_color="white",
-                                    font=("Helvetica", 16))
+                                    font=("Helvetica", 16),corner_radius=10)
 
         # Get the window size and place the label at the bottom center
         self.root.update_idletasks()  # Make sure dimensions are updated
