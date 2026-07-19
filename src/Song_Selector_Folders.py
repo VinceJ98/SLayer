@@ -58,6 +58,7 @@ class Selector_Node(ctk.CTkFrame):
     INDENT = 24
     DOUBLE_CLICK_DELAY=150
     padding=1
+    load_cooldown= 200 # ms that the button will be disabled after initiating a load command
 
     def single_click(self, event):
         # only distinguish between single- and double-click if there are children to expand
@@ -68,7 +69,10 @@ class Selector_Node(ctk.CTkFrame):
                 self.toggle
             )
         else:
-            self.load_cmd(self.path)
+            if self.button.cget("state")!="disabled":
+                self.button.configure(state="disabled")
+                self.load_cmd(self.path)
+                self.root.after(self.load_cooldown,lambda: self.button.configure(state="normal"))
     def double_click(self, event):
         # only distinguish between single- and double-click if there are children to expand
         if self.children_data:
@@ -76,11 +80,15 @@ class Selector_Node(ctk.CTkFrame):
             if self.single_click_job is not None:
                 self.after_cancel(self.single_click_job)
                 self.single_click_job = None
-        self.load_cmd(self.path)
+        if self.button.cget("state")!="disabled":
+            self.button.configure(state="disabled")
+            self.load_cmd(self.path)
+            self.root.after(self.load_cooldown,lambda: self.button.configure(state="normal"))
 
     def __init__(self, root, path, load_cmd, children=None, depth=0):
         super().__init__(root, fg_color="transparent")
 
+        self.root = root
         self.children_data = children or []
         self.depth = depth
         self.expanded = True

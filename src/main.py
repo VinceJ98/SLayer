@@ -38,6 +38,7 @@ class Sound_Controller(ctk.CTkFrame):
     hw_ratio=1/3
     default_width=240
     scale=1
+    fontsize=15
 
     width=int(default_width * scale)
     height=int(default_width*hw_ratio * scale)
@@ -73,6 +74,7 @@ class Sound_Controller(ctk.CTkFrame):
         self.disc=None
         self.busy=True
 
+        self.grid_propagate(False)
         self.rowconfigure(0,weight=1)
         self.rowconfigure(1,weight=1)
         self.columnconfigure(0,weight=1)
@@ -81,7 +83,7 @@ class Sound_Controller(ctk.CTkFrame):
         self.columnconfigure(3,weight=1)
 
         song_path=pl.Path(song_path) # convert str-path to pathlib object for easier handling
-        self.sound_title=ctk.CTkLabel(self,text=song_path.stem + ("/" if song_path.is_dir() else ""),font=("Arial", 15))
+        self.sound_title=ctk.CTkLabel(self,text=song_path.stem + ("/" if song_path.is_dir() else ""),font=("Arial", self.fontsize))
         self.sound_title.grid(column=0,row=0,columnspan=4,pady=(5,0),padx=(10,10))
 
         self.play_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"play_blue.png")),size=(self.img_size,self.img_size))
@@ -314,6 +316,10 @@ class Master_Controller(ctk.CTkFrame):
 class GUI:
     padding=16
 
+    logo_width=160
+    logo_hw_ratio=7/16
+    logo_height=logo_hw_ratio*logo_width
+
     max_controllers=20
     controller_cols=3
     
@@ -336,7 +342,7 @@ class GUI:
 
         self.side_frame=ctk.CTkFrame(root,fg_color="transparent")
         self.side_frame.columnconfigure(0,weight=1, uniform="equal")
-        self.side_frame.rowconfigure(0,weight=1, uniform="equal",minsize=90)
+        self.side_frame.rowconfigure(0,weight=1, uniform="equal",minsize=100)
         self.side_frame.rowconfigure(1,weight=6, uniform="equal")
         self.side_frame.grid(row=0,column=1,sticky="nsew",padx=(self.padding/2,self.padding),pady=self.padding)
 
@@ -346,7 +352,7 @@ class GUI:
         self.top_bar.rowconfigure(0,weight=1)
         self.top_bar.grid(row=0,column=0,sticky="nsew")
 
-        self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(160,70))
+        self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(self.logo_width,self.logo_height))
         self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="")
         #ctk.CTkLabel(self.side_frame,text="SLAYER 4.1", font=("Arial Black", 32,"bold"))
         #self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
@@ -366,14 +372,11 @@ class GUI:
 
 
         self.size=(0,0)
-        self.song_selector.bind("<Configure>", self.on_resize, add="+")
+        self.side_frame.bind("<Configure>", self.on_resize, add="+")
 
         root.protocol("WM_DELETE_WINDOW", self.destroy)
         root.state("zoomed")
         self.on_resize(None)
-        #root.update_idletasks()
-
-        #root.mainloop()
 
     def on_resize(self, event):
         #if (self.root.winfo_width()==self.size[0] and self.root.winfo_height()==self.size[1]):
@@ -385,21 +388,18 @@ class GUI:
         self.size=(self.root.winfo_width(),self.root.winfo_height())
 
         # show/hide logo depending on the space available
-        if self.title.winfo_ismapped() and self.top_bar.winfo_width() < 1.2*(self.master_controller.width + 180 + 40):
+        occupied_width=self.master_controller.width + self.title.winfo_width() + 40
+        if self.title.winfo_ismapped() and self.top_bar.winfo_width() < 1.2*occupied_width:
             self.title.place_forget()
-            #self.top_bar.columnconfigure(0,weight=0,uniform="")
-            #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
             self.master_controller.grid_configure(sticky="")
-        elif not self.title.winfo_ismapped() and self.top_bar.winfo_width() > 1.2*(self.master_controller.width + 180 + 40) :
-            self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)#(row=0,column=0,pady=(0,10),sticky="nsew")
-            #self.top_bar.columnconfigure(0,weight=1,uniform="equal")
-            #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
+        elif not self.title.winfo_ismapped() and self.top_bar.winfo_width() > 1.2*occupied_width:
+            self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)
             self.master_controller.grid_configure(sticky="e")
 
         # adjust number of controller columns
         if self.controllers:
             prev_cols=self.controller_cols
-            self.controller_cols=max(1,int(np.floor((self.controllers_frame.winfo_width()-self.padding)/(self.controllers[0].width+self.padding+10))))
+            self.controller_cols=max(1,int(np.floor((self.controllers_frame.winfo_width()-self.padding)/(self.controllers[0].winfo_reqwidth()+self.padding+10))))
             
             if prev_cols!=self.controller_cols:
                 for i in range(max(prev_cols,self.controller_cols)):
