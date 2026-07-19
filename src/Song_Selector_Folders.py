@@ -217,7 +217,7 @@ class Song_Selector(ctk.CTkFrame):
             node.reset()
             
 
-    def __init__(self, root, load_cmd, music_dir="../"):
+    def __init__(self, root, load_cmd, music_dir):
         super().__init__(root)
 
         self.search_box = ctk.CTkFrame(self,fg_color="transparent")
@@ -288,7 +288,7 @@ if __name__=="__main__":
     root = ctk.CTk()
     root.geometry("400x400")
 
-    tree = Song_Selector(root,load_cmd=lambda p: print("Loaded {}".format(p)))
+    tree = Song_Selector(root,music_dir="../",load_cmd=lambda p: print("Loaded {}".format(p)))
     tree.pack(fill="both", expand=True, padx=8, pady=8)
 
     root.mainloop()

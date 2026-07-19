@@ -31,7 +31,7 @@ elif getattr(sys, 'frozen', False):
 else:
     base_path = os.path.dirname(os.path.abspath(__file__))
 
-icon_folder=os.path.join(base_path,"icons/")
+icon_folder=os.path.join(base_path,"icons")
 
 class Sound_Controller(ctk.CTkFrame):
     img_size=40
@@ -323,7 +323,7 @@ class GUI:
     max_controllers=20
     controller_cols=3
     
-    def __init__(self, root, music_dir="../music/",autoset_tags_from_folders=False):
+    def __init__(self, root, music_dir, autoset_tags_from_folders=False):
         root.title('Sound Layer')
         self.root=root
         self.music_dir=music_dir
