@@ -39,8 +39,8 @@ class Sound_Controller(ctk.CTkFrame):
     default_width=240
     scale=1
 
-    width=default_width * scale
-    height=default_width*hw_ratio * scale
+    width=int(default_width * scale)
+    height=int(default_width*hw_ratio * scale)
 
     ## Play Button
     def toggle(self,event=None):
@@ -135,6 +135,7 @@ class Sound_Controller(ctk.CTkFrame):
         self.gui.remove_controller(self)
 
     def load_song(self, path):
+        
         try:
             # if path is a file
             if path.is_file():
@@ -157,20 +158,25 @@ class Sound_Controller(ctk.CTkFrame):
             self.player.add(self.disc)
 
         except Exception as e:
-            self.gui.show_error_message("There was a problem loading\n{}".format(path))
+            self.root.after(0,lambda: self.gui.show_error_message("There was a problem loading\n{}".format(path)))
             print("There was a problem loading {} - Exception {}".format(path,e))
-            self.destroy()
+            self.root.after(0,self.destroy)
             return
 
         # activate UI
-        self.busy=False 
-
-        self.play_button.configure(image=self.play_image)
-        self.fx_button.configure(image=self.noFx_image)
-        self.remove_button.configure(image=self.remove_image)
-        self.slider.configure(state="normal")
-        self.slider.set(0.5)
         self.disc.volume=float(0.5)
+
+        # dont change gui elements in a thread but delegate to the main thred
+        def activate():
+            self.play_button.configure(image=self.play_image)
+            self.fx_button.configure(image=self.noFx_image)
+            self.remove_button.configure(image=self.remove_image)
+            self.slider.configure(state="normal")
+            self.slider.set(0.5)
+            self.busy=False
+
+        self.root.after(5,activate)
+        
 
 class Master_Controller(ctk.CTkFrame):
     img_size=50
@@ -311,8 +317,7 @@ class GUI:
     max_controllers=20
     controller_cols=3
     
-    def __init__(self, music_dir="../music/",autoset_tags_from_folders=False):
-        root = ctk.CTk()
+    def __init__(self, root, music_dir="../music/",autoset_tags_from_folders=False):
         root.title('Sound Layer')
         self.root=root
         self.music_dir=music_dir
@@ -366,8 +371,9 @@ class GUI:
         root.protocol("WM_DELETE_WINDOW", self.destroy)
         root.state("zoomed")
         self.on_resize(None)
+        #root.update_idletasks()
 
-        root.mainloop()
+        #root.mainloop()
 
     def on_resize(self, event):
         #if (self.root.winfo_width()==self.size[0] and self.root.winfo_height()==self.size[1]):
@@ -477,10 +483,10 @@ class GUI:
 class FolderSelector:
     recent_folder_log="folders.log"
     outer_padding=30
-    def __init__(self):
-        root = ctk.CTk()
+    def __init__(self,root,select_cmd):
         root.title('SLayer - Folder Selection')
         self.root=root
+        self.select_cmd=select_cmd
 
         # Set window size
         window_width = 250
@@ -506,11 +512,13 @@ class FolderSelector:
             with open(self.recent_folder_log,"r") as f:
                 self.recent_folders=f.readlines()
         """
+        self.frame = ctk.CTkFrame(root,fg_color="transparent")
+        self.frame.pack(expand=True)
 
-        self.pretitle=ctk.CTkLabel(root,text="Welcome to", font=("Arial", 14))
-        self.title=ctk.CTkLabel(root,text="SOUND LAYER", font=("Arial Black", 16,"bold"))
-        self.folder_text = ctk.CTkLabel(root, text="Select a folder\nwith mp3-files to load")
-        self.folder_button = ctk.CTkButton(root, text="Open Folder", command=self.select_folder)
+        self.pretitle=ctk.CTkLabel(self.frame,text="Welcome to", font=("Arial", 14))
+        self.title=ctk.CTkLabel(self.frame,text="SOUND LAYER", font=("Arial Black", 16,"bold"))
+        self.folder_text = ctk.CTkLabel(self.frame, text="Select a folder\nwith mp3-files to load")
+        self.folder_button = ctk.CTkButton(self.frame, text="Open Folder", command=self.select_folder)
         self.pretitle.pack(padx=self.outer_padding,pady=(self.outer_padding,0))
         self.title.pack(padx=self.outer_padding,pady=(0,5))
         self.folder_text.pack(padx=self.outer_padding,pady=(5,5))
@@ -545,10 +553,14 @@ class FolderSelector:
                 for el in self.recent_folders[:5]:
                     f.write(el+"\n")
             """
-            self.selected_folder=folder_path
-            self.root.destroy()
+            #self.selected_folder=folder_path
+            self.frame.destroy()
+            self.root.after_idle(lambda: self.select_cmd(folder_path))
+            #self.root.destroy()
 
 if __name__=="__main__":
-    music_dir=FolderSelector().selected_folder
-    GUI(music_dir=music_dir,autoset_tags_from_folders=False)
+    root = ctk.CTk()
+    FolderSelector(root, select_cmd=lambda folder_path: GUI(root,music_dir=folder_path,autoset_tags_from_folders=False))
+    #music_dir=FolderSelector(root).selected_folder
+    #GUI(root,music_dir=music_dir,autoset_tags_from_folders=False)
     os._exit(0)
