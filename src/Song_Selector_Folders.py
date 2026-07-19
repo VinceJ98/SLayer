@@ -1,14 +1,18 @@
 import customtkinter as ctk
 from pathlib import Path
 
-def get_file_tree(path, filter_fct=lambda path: True):
+def get_file_tree(path, filter_fct=lambda path: True, extension=".mp3"):
     path = Path(path)
+
+    # invalid file
+    if not (path.is_dir() or path.suffix==extension):
+        return None,None
 
     node = {
         "path": path,
         "is_dir": path.is_dir()
     }
-
+    target_entries=[path]  if path.suffix==extension else []
     if path.is_dir():
         children = []
         try:
@@ -16,22 +20,26 @@ def get_file_tree(path, filter_fct=lambda path: True):
                 path.iterdir(),
                 key=lambda p: (not p.is_dir(), p.name.lower())
             )
-            entries = [e for e in entries if filter_fct(e)]
-
+            all_entries = [e for e in entries if filter_fct(e) and (e.suffix==extension or e.is_dir())]
+            target_entries = [e for e in all_entries if e.suffix==extension]
         except PermissionError:
-            entries = []
+            all_entries = []
+            target_entries = []
 
-        # don't include directories that have no valid files or subdirs. within
-        if not entries:
-            return None
-
-        for entry in entries:
-            entry_ft=get_file_tree(entry,filter_fct=filter_fct)
+        for entry in all_entries:
+            entry_ft,entry_te=get_file_tree(entry,filter_fct=filter_fct)
             if entry_ft:
                 children.append(entry_ft)
+            if entry_te:
+                target_entries.append(entry_te)
         if children:
             node["children"] = children
-    return node
+
+        # don't include directories that contain no valid target file
+        if not target_entries:
+            return None,None
+
+    return node,target_entries
 
 def get_mp3s_in_dir(path, return_subdirs=False):
     path=Path(path)
@@ -201,7 +209,7 @@ class Song_Selector(ctk.CTkFrame):
             node.reset()
             
 
-    def __init__(self, root, load_cmd, music_dir="../music/"):
+    def __init__(self, root, load_cmd, music_dir="../"):
         super().__init__(root)
 
         self.search_box = ctk.CTkFrame(self,fg_color="transparent")
@@ -251,7 +259,7 @@ class Song_Selector(ctk.CTkFrame):
         self.folder_selector=ctk.CTkScrollableFrame(self, fg_color="transparent")
         self.folder_selector.pack(side=ctk.TOP,expand=True,fill="both",padx=(5,10),pady=(0,5))
 
-        tree = get_file_tree(path=music_dir,filter_fct=lambda p: (p.name[0]!="_" and p.name[0]!=".") and (p.is_dir() or p.name.split(".")[-1]=="mp3"))
+        tree,_ = get_file_tree(path=music_dir,filter_fct=lambda p: p.name[0]!="_" and p.name[0]!=".",extension=".mp3")
         self.root_nodes =[]
         #self.entry_dict={}
         for item in tree["children"]:

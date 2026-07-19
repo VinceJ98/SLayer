@@ -181,7 +181,7 @@ class Sound_Controller(ctk.CTkFrame):
 class Master_Controller(ctk.CTkFrame):
     img_size=50
     hw_ratio=1/3.5
-    default_width=280
+    default_width=260
     scale=1
 
     width=default_width * scale
@@ -331,7 +331,7 @@ class GUI:
         root.rowconfigure(0,weight=1, uniform="equal")
 
         #self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
-        self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir)
+        self.song_selector = Song_Selector(root, load_cmd=lambda path: self.root.after_idle(lambda:self.add_controller(path)), music_dir=music_dir)
         self.song_selector.grid(row=0,column=0,sticky="nsew",padx=(self.padding,self.padding/2),pady=self.padding)
 
         self.side_frame=ctk.CTkFrame(root,fg_color="transparent")
@@ -399,7 +399,7 @@ class GUI:
         # adjust number of controller columns
         if self.controllers:
             prev_cols=self.controller_cols
-            self.controller_cols=max(1,int(np.floor((self.controllers_frame.winfo_width())/(self.controllers[0].width+1.2*self.padding))))
+            self.controller_cols=max(1,int(np.floor((self.controllers_frame.winfo_width()-self.padding)/(self.controllers[0].width+self.padding+10))))
             
             if prev_cols!=self.controller_cols:
                 for i in range(max(prev_cols,self.controller_cols)):
@@ -411,14 +411,14 @@ class GUI:
         row=int(slot_id/self.controller_cols)
         col=slot_id%self.controller_cols
         sc.grid(row=row,column=col, 
-                padx=(self.padding if col==0 else self.padding/2, self.padding if col==(self.controller_cols-1) else self.padding/2),
+                padx=(self.padding if col==0 else self.padding/2, self.padding if col==(self.controller_cols) else self.padding/2),
                 pady=(self.padding if row==0 else self.padding/2, self.padding if row==int(slot_id/self.controller_cols) else self.padding/2),
                 ipadx=5,
                 ipady=5,
                 sticky=""
                 )
         self.controllers_frame.update_idletasks()
-        
+
         # show/hide scroll-bar depending on list-length
         if self.controllers_frame.winfo_height()>=self.controllers_frame._parent_canvas.winfo_height():
             self.controllers_frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTkScrollbar"]["button_color"])
