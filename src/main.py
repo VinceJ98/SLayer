@@ -353,13 +353,14 @@ class GUI:
         self.top_bar.grid(row=0,column=0,sticky="nsew")
 
         self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(self.logo_width,self.logo_height))
-        self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="")
+        self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="",height=self.logo_height)
         #ctk.CTkLabel(self.side_frame,text="SLAYER 4.1", font=("Arial Black", 32,"bold"))
         #self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
         self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)
+        self.side_frame.rowconfigure(0,weight=1, uniform="equal",minsize=self.title.winfo_reqheight()+self.padding)
 
         self.master_controller=Master_Controller(self.top_bar,self.player, self)
-        self.master_controller.grid(row=0,column=0,ipadx=10,ipady=10,pady=(0,16),padx=(0,10),sticky="e")
+        self.master_controller.grid(row=0,column=0,ipadx=10,ipady=10,pady=(0,self.padding),padx=(0,10),sticky="e")
         
         self.controllers_frame=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color="transparent",border_width=3)
         self.controllers_frame._scrollbar.grid_configure(padx=(0, 10))
@@ -388,11 +389,16 @@ class GUI:
         self.size=(self.root.winfo_width(),self.root.winfo_height())
 
         # show/hide logo depending on the space available
+
+        #  adjust for master controller switching between centered and right aligned 
+        #  to correctly calculate available space
+        virtual_mc_left_bound=self.top_bar.winfo_x()+self.top_bar.winfo_width()-(self.master_controller.winfo_width()+self.padding)
+        title_mc_separation = virtual_mc_left_bound - (self.title.winfo_x()+self.title.winfo_width())
         occupied_width=self.master_controller.width + self.title.winfo_width() + 40
-        if self.title.winfo_ismapped() and self.top_bar.winfo_width() < 1.2*occupied_width:
+        if self.title.winfo_ismapped() and title_mc_separation<self.padding:
             self.title.place_forget()
             self.master_controller.grid_configure(sticky="")
-        elif not self.title.winfo_ismapped() and self.top_bar.winfo_width() > 1.2*occupied_width:
+        elif not self.title.winfo_ismapped() and title_mc_separation > self.padding:
             self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)
             self.master_controller.grid_configure(sticky="e")
 
