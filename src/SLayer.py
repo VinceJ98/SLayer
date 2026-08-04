@@ -31,14 +31,19 @@ elif getattr(sys, 'frozen', False):
 else:
     base_path = os.path.dirname(os.path.abspath(__file__))
 
-icon_folder=os.path.join(base_path,"icons")
+resource_folder=os.path.join(base_path,"resources")
+
+music_colors=ctk.ThemeManager.theme["CTkButton"]["fg_color"]
+ambience_colors=("#408C44","#275429")
 
 class Sound_Controller(ctk.CTkFrame):
     img_size=40
-    hw_ratio=1/3
+    small_img_size=40//1.7
+    hw_ratio=1/2.8
     default_width=240
     scale=1
     fontsize=15
+    use_wavering_amplitude=0.55
 
     width=int(default_width * scale)
     height=int(default_width*hw_ratio * scale)
@@ -62,7 +67,63 @@ class Sound_Controller(ctk.CTkFrame):
                 self.fx_button.configure(image=self.noFx_image)
             self.disc.toggle_lp()
 
-    def __init__(self, root, gui, player, song_path, has_lp=True, *args, **kwargs):
+    def toggle_type(self,event=None):
+        self.is_ambience= not self.is_ambience
+        if self.is_ambience:
+            #self.type_indicator_button.configure(image=self.ambience_indicator_image)
+            if self.disc is not None:
+                self.disc.wavering_amplitude=self.use_wavering_amplitude
+        else:
+            #self.type_indicator_button.configure(image=self.music_indicator_image)
+            if self.disc is not None:
+                self.disc.wavering_amplitude=0.0
+
+        self.refresh_type_ui(clicked=True)
+   
+    def refresh_type_ui(self,clicked=False):
+        if self.is_ambience:
+            self.play_image = self.play_image_black
+            self.pause_image = self.pause_image_green
+            self.fx_image = self.fx_image_green
+            self.slider.configure(button_color=ambience_colors[0],
+                                  button_hover_color=ambience_colors[1])
+        else:
+            self.play_image = self.play_image_black
+            self.pause_image = self.pause_image_blue
+            self.fx_image = self.fx_image_blue
+            self.slider.configure(button_color=ctk.ThemeManager.theme["CTkSlider"]["button_color"],
+                                  button_hover_color=ctk.ThemeManager.theme["CTkSlider"]["button_hover_color"])
+
+        self.type_switch.configure(text="Ambience" if self.is_ambience else "Music",text_color=ambience_colors[clicked] if self.is_ambience else music_colors[clicked])
+
+        # switch icons if we are currently showing colored variants
+        if not self.busy and self.disc is not None:
+            if not interpret_state(self.disc)["main"] in ("pausing","paused"):
+                self.play_button.configure(image=self.pause_image)
+            if self.disc.has_lp:
+                if interpret_state(self.disc)["lp"] not in ("inactive","deactivating"):
+                    self.fx_button.configure(image=self.fx_image)
+
+    def set_title(self,title):
+        title_width=self.title_font.measure(title)
+        available_width=self.width - 2*5 #- 2*10# width - 2*ipadx
+        if self.is_playlist:
+            available_width -= 2*(self.small_img_size) + 2*5 # skip-button widths + 2*padx
+
+        # try cutting playlist title first if theres not enough space
+        if title_width>available_width and self.is_playlist: 
+            title=" - ".join(title.split(" - ")[1:])
+            #title=title[:3]+". - "  + " - ".join(title.split(" - ")[1:])
+            title_width=self.title_font.measure(title)
+
+        if title_width>available_width: 
+            while title_width>available_width:
+                title=title[:-1]
+                title_width=self.title_font.measure(title+"...")
+            title+="..."
+        self.sound_title.configure(text=title)
+
+    def __init__(self, root, gui, player, song_path, has_lp=True, is_ambience=False, *args, **kwargs):
         super().__init__(root,*args,**kwargs, width=self.width, height=self.height)
 
         self.root=root
@@ -70,34 +131,82 @@ class Sound_Controller(ctk.CTkFrame):
         self.player=player
         self.song_path=song_path
         self.has_lp=has_lp
+        self.is_ambience=is_ambience
 
         self.disc=None
         self.busy=True
 
         self.grid_propagate(False)
-        self.rowconfigure(0,weight=1)
+        self.pack_propagate(False)
         self.rowconfigure(1,weight=1)
         self.columnconfigure(0,weight=1)
         self.columnconfigure(1,weight=1)
         self.columnconfigure(2,weight=1)
         self.columnconfigure(3,weight=1)
 
-        song_path=pl.Path(song_path) # convert str-path to pathlib object for easier handling
-        self.sound_title=ctk.CTkLabel(self,text=song_path.stem + ("/" if song_path.is_dir() else ""),font=("Arial", self.fontsize))
-        self.sound_title.grid(column=0,row=0,columnspan=4,pady=(5,0),padx=(10,10))
+        self.is_playlist=self.song_path.is_dir()
+        self.upper_frame=ctk.CTkFrame(self,fg_color="transparent")
+        self.upper_frame.grid(column=0,row=0,columnspan=4,pady=(10,0),padx=(10,10))
 
-        self.play_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"play_blue.png")),size=(self.img_size,self.img_size))
-        self.pause_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"pause_black.png")),size=(self.img_size,self.img_size))
-        self.play_disabled_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"play_grey.png")),size=(self.img_size,self.img_size))
-        self.pause_disabled_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"pause_grey.png")),size=(self.img_size,self.img_size))
+        self.title_font=ctk.CTkFont(family="Arial", size=self.fontsize)
+        self.sound_title_frame=ctk.CTkFrame(self.upper_frame,fg_color="transparent")
+        self.sound_title=ctk.CTkLabel(self.sound_title_frame,text="",font=self.title_font,height=self.title_font.metrics('linespace'))
+        self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
+        
+        if self.is_playlist:
+            self.forward_image_black  = ctk.CTkImage(Image.open(os.path.join(resource_folder,"forward_black.png")),size=(self.small_img_size,self.small_img_size))
+            self.forward_image_grey   = ctk.CTkImage(Image.open(os.path.join(resource_folder,"forward_grey.png")),size=(self.small_img_size,self.small_img_size))
+            self.backward_image_black  = ctk.CTkImage(Image.open(os.path.join(resource_folder,"forward_black.png")).rotate(180),size=(self.small_img_size,self.small_img_size))
+            self.backward_image_grey   = ctk.CTkImage(Image.open(os.path.join(resource_folder,"forward_grey.png")).rotate(180),size=(self.small_img_size,self.small_img_size))
+            
+            self.forward_button_frame=ctk.CTkFrame(self.upper_frame,fg_color="transparent")
+            self.backward_button_frame=ctk.CTkFrame(self.upper_frame,fg_color="transparent")
+
+            self.forward_button=ctk.CTkLabel(self.forward_button_frame, text=None, image=self.forward_image_grey,height=0)
+            self.backward_button=ctk.CTkLabel(self.backward_button_frame, text=None, image=self.backward_image_grey,height=0)
+            self.forward_button.bind("<Button-1>", lambda event: self.disc and self.disc.skip_forward())
+            self.backward_button.bind("<Button-1>", lambda event: self.disc and self.disc.skip_backward())
+
+            self.backward_button.pack(side=tk.TOP,anchor="n")
+            self.forward_button.pack(side=tk.TOP,anchor="n")
+
+            self.backward_button_frame.pack(side=tk.LEFT,fill="y")
+            self.sound_title_frame.pack(side=tk.LEFT,expand=True,fill="x")
+            self.forward_button_frame.pack(side=tk.LEFT,fill="y")
+            
+            
+            
+        else:
+            self.sound_title_frame.pack(side=tk.LEFT,expand=True)
+        self.set_title(song_path.stem)
+
+        self.type_switch=ctk.CTkLabel(self.sound_title_frame, text="Ambience" if self.is_ambience else "Music",
+                                        fg_color="transparent",
+                                        text_color=ambience_colors[0] if self.is_ambience else music_colors[0],
+                                        font=("Arial", self.fontsize//1.1),height=0)
+        self.type_switch.bind("<Button-1>", command=self.toggle_type)
+        self.type_switch.bind("<Leave>", lambda e: self.type_switch.configure(text_color=ambience_colors[0] if self.is_ambience else music_colors[0]))
+        self.type_switch.bind("<Enter>", lambda e: self.type_switch.configure(text_color=ambience_colors[1] if self.is_ambience else music_colors[1]))
+        self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+
+        self.play_image_black  = ctk.CTkImage(Image.open(os.path.join(resource_folder,"play_black.png")),size=(self.img_size,self.img_size))
+        self.play_image_blue  = ctk.CTkImage(Image.open(os.path.join(resource_folder,"play_blue.png")),size=(self.img_size,self.img_size))
+        self.play_image_green = ctk.CTkImage(Image.open(os.path.join(resource_folder,"play_green.png")),size=(self.img_size,self.img_size))
+        self.play_disabled_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"play_grey.png")),size=(self.img_size,self.img_size))
+        
+        self.pause_image_black=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_black.png")),size=(self.img_size,self.img_size))
+        self.pause_image_blue=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_blue.png")),size=(self.img_size,self.img_size))
+        self.pause_image_green=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_green.png")),size=(self.img_size,self.img_size))
+        self.pause_disabled_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_grey.png")),size=(self.img_size,self.img_size))
+        
         self.play_button=ctk.CTkLabel(self, text=None, image=self.play_disabled_image)
         self.play_button.bind("<Button-1>", self.toggle)
-        self.play_button.configure(image=self.play_disabled_image)
         self.play_button.grid(column=0, row=1,padx=(8,0),pady=(0,5))
         
-        self.fx_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"fx_blue.png")),size=(self.img_size,self.img_size))
-        self.noFx_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"fx_black.png")),size=(self.img_size,self.img_size))
-        self.fx_disabled_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"fx_grey.png")),size=(self.img_size,self.img_size))
+        self.fx_image_blue =ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_blue.png")),size=(self.img_size,self.img_size))
+        self.fx_image_green =ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_green.png")),size=(self.img_size,self.img_size))
+        self.noFx_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_black.png")),size=(self.img_size,self.img_size))
+        self.fx_disabled_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_grey.png")),size=(self.img_size,self.img_size))
         self.fx_button=ctk.CTkLabel(self, text=None, image=self.fx_disabled_image)
         self.fx_button.configure(image=self.fx_disabled_image)
         if self.has_lp:
@@ -119,15 +228,17 @@ class Sound_Controller(ctk.CTkFrame):
             if not self.busy and self.disc is not None:
                 self.destroy()
 
-        self.remove_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"quit.png")),size=(self.img_size,self.img_size))
-        self.remove_disabled_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"quit_grey.png")),size=(self.img_size,self.img_size))
+        self.remove_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"quit.png")),size=(self.img_size,self.img_size))
+        self.remove_disabled_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"quit_grey.png")),size=(self.img_size,self.img_size))
         self.remove_button=ctk.CTkLabel(self, text=None, image=self.remove_disabled_image)
         self.remove_button.configure(image=self.remove_disabled_image)
         self.remove_button.bind("<Button-1>", remove_slot)
         self.remove_button.grid(column=3, row=1,padx=(0,8),pady=(0,5))
 
+        self.refresh_type_ui()
+
         # load song
-        thr = Thread(target=self.load_song,args=(song_path,))
+        thr = Thread(target=self.load_song,args=(self.song_path,))
         thr.start()
 
     def destroy(self):
@@ -146,13 +257,15 @@ class Sound_Controller(ctk.CTkFrame):
                         )
             # if path is a folder
             elif path.is_dir():
-                files=get_mp3s_in_dir(path, return_subdirs=False)
+                paths=get_mp3s_in_dir(path, return_subdirs=False)
                 # random shuffling
-                random.shuffle(files)
+                random.shuffle(paths)
                 # load the first file in memory and save the other paths for later
                 self.disc=Record_Disc(
-                            songs=[Song(file,has_lp=self.has_lp,blocking_load=True,lp_dir=self.gui.lp_dir) for file in files],
-                            fade_times=fade_times_default
+                            songs=[Song(path,has_lp=self.has_lp,blocking_load=True,lp_dir=self.gui.lp_dir) for path in paths],
+                            fade_times=fade_times_default,
+                            #songchange_callback=lambda new_song: print(new_song.song_path)
+                            songchange_callback=lambda new_song: self.set_title(self.song_path.stem + " - " + new_song.song_path.stem)
                         )
             else:
                 raise Exception("Given path {} is neither a directory nor a file!".format(path))
@@ -166,9 +279,13 @@ class Sound_Controller(ctk.CTkFrame):
 
         # activate UI
         self.disc.volume=float(0.5)
+        self.disc.wavering_amplitude=self.use_wavering_amplitude if self.is_ambience else 0.0
 
         # dont change gui elements in a thread but delegate to the main thred
         def activate():
+            if self.is_playlist:
+                self.forward_button.configure(image=self.forward_image_black)
+                self.backward_button.configure(image=self.backward_image_black)
             self.play_button.configure(image=self.play_image)
             if self.disc.has_lp:
                 self.fx_button.configure(image=self.noFx_image)
@@ -182,7 +299,7 @@ class Sound_Controller(ctk.CTkFrame):
 
 class Master_Controller(ctk.CTkFrame):
     img_size=50
-    hw_ratio=1/3.5
+    hw_ratio=1/3
     default_width=260
     scale=1
 
@@ -198,7 +315,7 @@ class Master_Controller(ctk.CTkFrame):
     ## FX Button
     def toggle_lp(self,event):
         for slot in self.GUI.controllers:
-            if slot.disc is not None:
+            if slot.is_ambience and slot.disc is not None:
                 slot.toggle_lp()
 
     def disable_lp(self,event):
@@ -231,18 +348,18 @@ class Master_Controller(ctk.CTkFrame):
         self.columnconfigure(2,weight=1)
         self.columnconfigure(3,weight=1)
 
-        self.pause_black_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"pause_blue.png")),size=(self.img_size,self.img_size))
+        self.pause_black_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_blue.png")),size=(self.img_size,self.img_size))
         self.play_button=ctk.CTkLabel(self, text=None, image=self.pause_black_image)
         self.play_button.grid(column=0, row=0,padx=(15,2))
         self.play_button.bind("<Button-1>", self.pause_play)
 
-        self.fx_image =ctk.CTkImage(Image.open(os.path.join(icon_folder,"fx_toggle.png")),size=(self.img_size,self.img_size))
+        self.fx_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_toggle_green.png")),size=(self.img_size,self.img_size))
         self.fx_button=ctk.CTkLabel(self, text=None, image=self.fx_image)
         self.fx_button.grid(column=1, row=0,padx=(2,2))
         self.fx_button.bind("<Button-1>", self.toggle_lp)
         
-        #self.adavol_black_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"av_black.png")),size=(self.img_size,self.img_size))
-        #self.adavol_blue_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"av_blue.png")),size=(self.img_size,self.img_size))
+        #self.adavol_black_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"av_black.png")),size=(self.img_size,self.img_size))
+        #self.adavol_blue_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"av_blue.png")),size=(self.img_size,self.img_size))
         #self.adavol_button=ctk.CTkLabel(self, text=None, image=self.adavol_blue_image if self.player.has_adavol else self.adavol_black_image)
         #self.adavol_button.grid(column=2, row=0,padx=(2,15))
         #self.adavol_button.bind("<Button-1>", self.toggle_adavol)
@@ -292,25 +409,26 @@ class Master_Controller(ctk.CTkFrame):
         def slider_changed(event):
             self.player.master_vol=float(event)
 
-        self.speaker_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"speaker.png")),size=(self.img_size//2,self.img_size//2))
+        self.speaker_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"speaker.png")),size=(self.img_size//2,self.img_size//2))
         self.speaker_label = ctk.CTkLabel(self.output_panel, text = "", image = self.speaker_image)
         self.speaker_label.grid(column=4, row=0,pady=(4,2))
-        self.slider = ctk.CTkSlider(self.output_panel, width=120, from_=0,to=1,orientation='horizontal',command=slider_changed)
+        self.slider = ctk.CTkSlider(self.output_panel, width=100, from_=0,to=1,orientation='horizontal',command=slider_changed)
         self.slider.grid(column=5,row=0,pady=(4,2))
         self.slider.set(0.5)
         slider_changed(0.5)
 
         ## Wavering Slider
-        def wavering_slider_changed(event):
-            self.player.set_wavering_amplitude(0.7*float(event))
+        #def wavering_slider_changed(event):
+            #self.player.set_wavering_amplitude(0.7*float(event))
 
-        self.wave_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"wave.png")),size=(self.img_size//2,self.img_size//2))
-        self.wave_label = ctk.CTkLabel(self.output_panel, text = "", image = self.wave_image)
-        self.wave_label.grid(column=4, row=1,pady=(2,4))
-        self.wavering_slider = ctk.CTkSlider(self.output_panel, width=120, from_=0,to=1,orientation='horizontal',command=wavering_slider_changed)
-        self.wavering_slider.grid(column=5,row=1,pady=(2,4))
-        self.wavering_slider.set(0.5)
-        wavering_slider_changed(0.5)
+        #self.wave_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"wave.png")),size=(self.img_size//2,self.img_size//2))
+        #self.wave_label = ctk.CTkLabel(self.output_panel, text = "", image = self.wave_image)
+        #self.wave_label.grid(column=4, row=1,pady=(2,4))
+        #self.wavering_slider = ctk.CTkSlider(self.output_panel, width=120, from_=0,to=1,orientation='horizontal',command=wavering_slider_changed,
+        #                                    button_color=ambience_colors[0],button_hover_color=ambience_colors[1])
+        #self.wavering_slider.grid(column=5,row=1,pady=(2,4))
+        #self.wavering_slider.set(0.5)
+        #wavering_slider_changed(0.5)
         
 
 class GUI:
@@ -327,7 +445,7 @@ class GUI:
         root.title('Sound Layer')
         self.root=root
         self.music_dir=music_dir
-        self.lp_dir=os.path.join(self.music_dir,"_fx")
+        self.lp_dir=self.music_dir / "_fx"
 
         self.controllers=[]
         self.player=Record_Player()
@@ -350,17 +468,17 @@ class GUI:
         self.top_bar.columnconfigure(0,weight=1,uniform="equal")
         #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
         self.top_bar.rowconfigure(0,weight=1)
-        self.top_bar.grid(row=0,column=0,sticky="nsew")
+        self.top_bar.grid(row=0,column=0,sticky="nsew",pady=(0,self.padding))
 
-        self.title_image=ctk.CTkImage(Image.open(os.path.join(icon_folder,"logo.png")),size=(self.logo_width,self.logo_height))
+        self.title_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"logo.png")),size=(self.logo_width,self.logo_height))
         self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="",height=self.logo_height)
         #ctk.CTkLabel(self.side_frame,text="SLAYER 4.1", font=("Arial Black", 32,"bold"))
         #self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
-        self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)
+        self.title.place(relx=0.33,rely=0.55,anchor=ctk.CENTER)
         self.side_frame.rowconfigure(0,weight=1, uniform="equal",minsize=self.title.winfo_reqheight()+self.padding)
 
         self.master_controller=Master_Controller(self.top_bar,self.player, self)
-        self.master_controller.grid(row=0,column=0,ipadx=10,ipady=10,pady=(0,self.padding),padx=(0,10),sticky="e")
+        self.master_controller.grid(row=0,column=0,ipadx=10,ipady=10,sticky="e")
         
         self.controllers_frame=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color="transparent",border_width=3)
         self.controllers_frame._scrollbar.grid_configure(padx=(0, 10))
@@ -399,7 +517,7 @@ class GUI:
             self.title.place_forget()
             self.master_controller.grid_configure(sticky="")
         elif not self.title.winfo_ismapped() and title_mc_separation > self.padding:
-            self.title.place(relx=0.33,rely=0.42,anchor=ctk.CENTER)
+            self.title.place(relx=0.33,rely=0.55,anchor=ctk.CENTER)
             self.master_controller.grid_configure(sticky="e")
 
         # adjust number of controller columns
@@ -539,7 +657,23 @@ class FolderSelector:
             self.recent_folders_frame.pack(padx=5,pady=(5,10))
         """
 
+        # add icon for cases that are not a macos app-bundle
+        if not getattr(sys, "frozen", False) or sys.platform == "win32":
+            window_icon = ImageTk.PhotoImage(Image.open(os.path.join(resource_folder,"icon.png")))
+            self.root.iconphoto(False, window_icon)
+
+        # show on top of other windows
+        self.root.lift()
+        self.root.focus_force()
+
         self.selected_folder=None
+
+        # load one mp3 here to initialize all libraries in the background 
+        # (suspected cause of crashes at startup)
+        init_helper_song = Song(os.path.join(resource_folder,"init_helper.mp3"))
+
+        # deubug shortcut
+        #self.root.after(100,lambda: self.frame.destroy() or self.root.after_idle(lambda: self.select_cmd(pl.Path("../music/"))))
         root.mainloop()
     """
     def set_selected_folder(self,folder):
@@ -548,7 +682,7 @@ class FolderSelector:
     """
 
     def select_folder(self):
-        folder_path = tk.filedialog.askdirectory(initialdir=os.getcwd())
+        folder_path = pl.Path(tk.filedialog.askdirectory(parent=self.root,initialdir=os.getcwd()))
         if folder_path:
             """
             # remember selected folder

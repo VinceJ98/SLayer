@@ -13,7 +13,7 @@ from PyInstaller.utils.hooks import collect_data_files
 
 block_cipher = None
 
-ENTRY_SCRIPT = "main.py"   
+ENTRY_SCRIPT = "SLayer.py"   
 APP_NAME = "SLayer"       
 
 # ---------------------------------------------------------------------------
@@ -55,7 +55,7 @@ hiddenimports = [
 datas = []
 datas += collect_data_files("librosa")
 datas += collect_data_files("customtkinter")
-datas += [("icons", "icons")]  # bundles the whole icons/ folder, preserving its name
+datas += [("resources", "resources")]  # bundles the whole resources-folder, preserving its name
 
 a = Analysis(
     [ENTRY_SCRIPT],
@@ -111,6 +111,6 @@ if sys.platform != "win32":
     app = BUNDLE(
         coll,
         name=f"{APP_NAME}.app",
-        icon=None,
+        icon="resources/icon.icns",
         bundle_identifier=None,
     )
