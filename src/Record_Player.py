@@ -35,6 +35,7 @@ class Buffered_Stream:
     def __init__(self, song_path, block_length: int, frame_length, hop_length):
         self.block_length=block_length
         self.frame_length=frame_length
+        self.is_mono=False
 
         self.stream=lbr.stream(str(song_path),
                          block_length=block_length,
@@ -48,21 +49,26 @@ class Buffered_Stream:
 
         self.buffer_it=0
         self.buffer=next(self.stream)
+        if len(self.buffer.shape)==1:
+            self.is_mono=True
+            self.buffer=np.repeat(self.buffer[None,:],2,axis=0)
         self.load_next()
 
     def load_next(self):
         self.next_buffer=next(self.stream, None)
-        
+        if self.is_mono and self.next_buffer is not None:
+            self.next_buffer=np.repeat(self.next_buffer[None,:],2,axis=0)
+
     def __iter__(self):
         return self
 
     def __next__(self):
+        if self.buffer is None:
+            raise StopIteration
         ret=self.buffer[:,self.frame_length*self.buffer_it:self.frame_length*(self.buffer_it+1)]
         self.buffer_it+=1
         if self.buffer_it>=self.block_length:
             self.buffer_it=0
-            if self.next_buffer is None:
-                return
             self.buffer=self.next_buffer
             Thread(target=self.load_next).start()
         return ret.T # switch so channel-dim is last
@@ -290,7 +296,7 @@ class Record_Disc:
         current_song=self.songs[self.current_song]
         data=np.sum(np.stack([song.get_next_chunk(chunk_size) for song in self.songs]),axis=0)
         
-        if current_song.remaining_playtime()<(self.fade_time_crossfade):
+        if current_song.remaining_playtime()<min(self.fade_time_crossfade,current_song.duration//2): # adaptive crossfade for very short songs
             self.skip_forward()
 
         #wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(0.5*self.wavering_phase)))  # spiky
@@ -301,8 +307,8 @@ class Record_Disc:
 
     def _switch_current(self, next_song):
         if interpret_state(self.songs[self.current_song])["main"]=="playing":
-            self.songs[self.current_song].pause(fade_time=self.fade_time_crossfade)
-            self.songs[next_song].play(fade_time=self.fade_time_crossfade)
+            self.songs[self.current_song].pause(fade_time=min(self.fade_time_crossfade,self.songs[self.current_song].duration//2))  # adaptive crossfade for very short songs
+            self.songs[next_song].play(fade_time=min(self.fade_time_crossfade,self.songs[self.current_song].duration//2))           # adaptive crossfade for very short songs
 
         self.current_song=next_song
         self.songchange_callback(self.songs[self.current_song])

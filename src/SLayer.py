@@ -682,21 +682,25 @@ class FolderSelector:
     """
 
     def select_folder(self):
-        folder_path = pl.Path(tk.filedialog.askdirectory(parent=self.root,initialdir=os.getcwd()))
-        if folder_path:
-            """
-            # remember selected folder
-            if folder_path in self.recent_folders:
-                self.recent_folders.pop(folder_path)
-            self.recent_folders.insert(0,folder_path)
-            with open(self.recent_folder_log,"w") as f: # only ever remember last five
-                for el in self.recent_folders[:5]:
-                    f.write(el+"\n")
-            """
-            #self.selected_folder=folder_path
-            self.frame.destroy()
-            self.root.after_idle(lambda: self.select_cmd(folder_path))
-            #self.root.destroy()
+        folder_path=tk.filedialog.askdirectory(parent=self.root,initialdir=os.getcwd())
+        if not folder_path:
+            return None
+        
+        folder_path = pl.Path(folder_path)
+
+        """
+        # remember selected folder
+        if folder_path in self.recent_folders:
+            self.recent_folders.pop(folder_path)
+        self.recent_folders.insert(0,folder_path)
+        with open(self.recent_folder_log,"w") as f: # only ever remember last five
+            for el in self.recent_folders[:5]:
+                f.write(el+"\n")
+        """
+        #self.selected_folder=folder_path
+        self.frame.destroy()
+        self.root.after_idle(lambda: self.select_cmd(folder_path))
+        #self.root.destroy()
 
 if __name__=="__main__":
     root = ctk.CTk()
