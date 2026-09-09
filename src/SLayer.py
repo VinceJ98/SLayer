@@ -44,6 +44,7 @@ class Sound_Controller(ctk.CTkFrame):
     scale=1
     fontsize=15
     use_wavering_amplitude=0.55
+    custom_title_set=False
 
     width=int(default_width * scale)
     height=int(default_width*hw_ratio * scale)
@@ -123,6 +124,57 @@ class Sound_Controller(ctk.CTkFrame):
             title+="..."
         self.sound_title.configure(text=title)
 
+    def edit_title(self):
+        self.custom_title_set=True
+        entry_field = ctk.CTkEntry(self.sound_title_frame,justify="center",fg_color="transparent",border_width=0,
+                                    width=self.width-2*5 - self.is_playlist*(2*(self.small_img_size) + 2*5),height=self.sound_title.winfo_height(),font=self.title_font)
+        entry_field.insert(0,self.sound_title.cget("text"))
+
+        def confirm(event):
+            entry_field.pack_forget()
+            self.type_switch.pack_forget()
+            
+            self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
+            self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+
+            entry=entry_field.get()
+            # revert on no changes or empty entry
+            if not entry or entry==self.sound_title.cget("text"):
+                self.custom_title_set=False
+                self.set_title(self.disc.get_playing_title())
+            else:
+                self.set_title(entry)
+
+        def escape(event):
+            self.root.unbind_all("<Button-1>")
+            entry_field.pack_forget()
+            self.type_switch.pack_forget()
+            
+            self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
+            self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+
+            self.custom_title_set=False
+            self.set_title(self.disc.get_playing_title())
+
+        def outside_click(event):
+            # Get widget's position relative to the root
+            x, y = entry_field.winfo_rootx(), entry_field.winfo_rooty()
+            width, height = entry_field.winfo_width(), entry_field.winfo_height()
+            # Check if click is outside the widget
+            if not (x <= event.x <= x + width and y <= event.y <= y + height):
+                escape(event)
+
+
+        # Bind left mouse click on the root window
+        self.root.bind_all("<Button-1>", outside_click)
+
+        self.sound_title.pack_forget()
+        self.type_switch.pack_forget()
+        entry_field.pack(side=tk.TOP,padx=5,pady=(2,0))
+        self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+        entry_field.focus()
+        self.root.after(100,lambda: entry_field.bind("<Return>", confirm) or entry_field.bind("<Escape>", escape))
+
     def __init__(self, root, gui, player, song_path, has_lp=True, is_ambience=False, *args, **kwargs):
         super().__init__(root,*args,**kwargs, width=self.width, height=self.height)
 
@@ -150,8 +202,10 @@ class Sound_Controller(ctk.CTkFrame):
 
         self.title_font=ctk.CTkFont(family="Arial", size=self.fontsize)
         self.sound_title_frame=ctk.CTkFrame(self.upper_frame,fg_color="transparent")
-        self.sound_title=ctk.CTkLabel(self.sound_title_frame,text="",font=self.title_font,height=self.title_font.metrics('linespace'))
+        self.sound_title=ctk.CTkLabel(self.sound_title_frame,pady=1,text="",font=self.title_font,height=self.title_font.metrics('linespace'))
         self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
+  
+        self.sound_title.bind("<Double-Button-1>",lambda e: self.edit_title())
         
         if self.is_playlist:
             self.forward_image_black  = ctk.CTkImage(Image.open(os.path.join(resource_folder,"forward_black.png")),size=(self.small_img_size,self.small_img_size))
@@ -265,7 +319,7 @@ class Sound_Controller(ctk.CTkFrame):
                             songs=[Song(path,has_lp=self.has_lp,blocking_load=True,lp_dir=self.gui.lp_dir) for path in paths],
                             fade_times=fade_times_default,
                             #songchange_callback=lambda new_song: print(new_song.song_path)
-                            songchange_callback=lambda new_song: self.set_title(self.song_path.stem + " - " + new_song.song_path.stem)
+                            songchange_callback=lambda new_song: self.set_title(self.song_path.stem + " - " + new_song.song_path.stem) if not self.custom_title_set else None
                         )
             else:
                 raise Exception("Given path {} is neither a directory nor a file!".format(path))
@@ -673,7 +727,7 @@ class FolderSelector:
         init_helper_song = Song(os.path.join(resource_folder,"init_helper.mp3"))
 
         # deubug shortcut
-        #self.root.after(100,lambda: self.frame.destroy() or self.root.after_idle(lambda: self.select_cmd(pl.Path("../music/"))))
+        self.root.after(100,lambda: self.frame.destroy() or self.root.after_idle(lambda: self.select_cmd(pl.Path("../music/"))))
         root.mainloop()
     """
     def set_selected_folder(self,folder):

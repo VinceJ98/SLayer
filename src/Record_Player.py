@@ -321,6 +321,9 @@ class Record_Disc:
         self._switch_current((self.current_song-1)%len(self.songs))
         return
 
+    def get_playing_title(self):
+        return self.songs[self.current_song].song_path.stem
+
     def play(self):
         self.songs[self.current_song].play(self.fade_time_volume)
     def pause(self):
