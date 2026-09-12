@@ -217,8 +217,8 @@ class Song_Selector(ctk.CTkFrame):
             node.reset()
             
 
-    def __init__(self, root, load_cmd, music_dir):
-        super().__init__(root)
+    def __init__(self, root, load_cmd, music_dir,**kwargs):
+        super().__init__(root,**kwargs)
 
         self.search_box = ctk.CTkFrame(self,fg_color="transparent")
         self.search_field = ctk.CTkEntry(self.search_box,placeholder_text="Search...")
@@ -265,6 +265,7 @@ class Song_Selector(ctk.CTkFrame):
         self.search_box.pack(side=ctk.TOP,fill="x",padx=10,pady=(10,5))
 
         self.folder_selector=ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.folder_selector._scrollbar.configure(width=15,height=0,button_color=ctk.ThemeManager.theme["CTkFrame"]["fg_color"])
         self.folder_selector.pack(side=ctk.TOP,expand=True,fill="both",padx=(5,10),pady=(0,5))
 
         tree,_ = get_file_tree(path=music_dir,filter_fct=lambda p: p.name[0]!="_" and p.name[0]!=".",extension=".mp3")

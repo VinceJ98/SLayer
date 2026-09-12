@@ -59,6 +59,9 @@ class Buffered_Stream:
         if self.is_mono and self.next_buffer is not None:
             self.next_buffer=np.repeat(self.next_buffer[None,:],2,axis=0)
 
+    def close(self):
+        self.stream.close()
+
     def __iter__(self):
         return self
 
@@ -147,20 +150,25 @@ class Song:
         if blocking:
             thr.join()
 
-    def unload(self,fadeout_time=2,blocking=False):
+    def unload(self,fadeout_time=2,blocking=False, callback=lambda: None):
         if self.stream is None:
             return
 
-        def unload_task(obj,fadeout_time):
+        def unload_task(obj,fadeout_time,callback):
             while obj.volume>0.0:
                 obj.volume_force=-1/fadeout_time
                 time.sleep(0.1)
 
+            obj.stream.close()
             obj.stream=None
-            obj.lp_stream=None
+            if obj.lp_stream is not None:
+                obj.lp_stream.close()
+                obj.lp_stream=None
             obj.info=None
 
-        thr = Thread(target=unload_task,args=(self,fadeout_time))
+            callback()
+
+        thr = Thread(target=unload_task,args=(self,fadeout_time,callback))
         thr.start()
         if blocking:
             thr.join()
@@ -285,9 +293,10 @@ class Record_Disc:
     def has_lp(self):
         return all([s.has_lp for s in self.songs])
 
-    def unload(self):
-        for song in self.songs:
-            song.unload(self.fade_time_volume)
+    def unload(self,callback=lambda: None):
+        for i,song in enumerate(self.songs):
+            # only execute callback on the currently playing song
+            song.unload(self.fade_time_volume,callback=callback if i==self.current_song else lambda: None)
 
     def get_next_chunk(self,chunk_size):
         #for song in self.songs:
@@ -300,7 +309,8 @@ class Record_Disc:
             self.skip_forward()
 
         #wavering_vol=(1-self.wavering_amplitude*np.abs(np.sin(0.5*self.wavering_phase)))  # spiky
-        wavering_vol=1-self.wavering_amplitude*0.5*(np.sin(self.wavering_phase)+1)         # wavy
+        wavering_vol=1-self.wavering_amplitude*0.5*(1-np.cos(self.wavering_phase))         # wavy
+
         #if self.wavering_amplitude>0.0: # don't advance unless we are including wavering to avoid hard volume changes on toggle
         self.wavering_phase+=2*np.pi*(chunk_size/playback_sampling_rate)/self.wavering_cycle_length
         return (self.volume*bezier(wavering_vol)*data)
@@ -388,7 +398,7 @@ class Record_Player:
     # improve this!
     def remove(self,sound):
         #try:
-        sound.unload()
+        sound.unload(callback=lambda: self.sounds.remove(sound))
         #self.sounds.remove(sound)
         #except Exception as e:
         #    print(e)

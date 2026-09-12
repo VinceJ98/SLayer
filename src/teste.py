@@ -1,0 +1,1 @@
+print("AhaD".split(" - ")[1:])
