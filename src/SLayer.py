@@ -142,16 +142,13 @@ class Sound_Controller(ctk.CTkFrame):
     def edit_title(self):
         self.custom_title_set=True
         available_width=self.get_available_title_width()
-        entry_field = ctk.CTkEntry(self.sound_title_frame,justify="center",fg_color="transparent",border_width=0,
+        entry_field = ctk.CTkEntry(self,justify="left",fg_color="transparent",border_width=0,
                                     width=available_width if not available_width<=0 else self.sound_title.winfo_width(),height=self.sound_title.winfo_height(),font=self.title_font)
         entry_field.insert(0,self.sound_title.cget("text"))
 
         def confirm(event):
             entry_field.pack_forget()
-            self.type_switch.pack_forget()
-            
-            self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
-            self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+            self.sound_title.pack(side=tk.LEFT,padx=self.default_padding)
 
             entry=entry_field.get()
             # revert on no changes or empty entry
@@ -164,10 +161,8 @@ class Sound_Controller(ctk.CTkFrame):
         def escape(event):
             self.root.unbind_all("<Button-1>")
             entry_field.pack_forget()
-            self.type_switch.pack_forget()
             
-            self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
-            self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+            self.sound_title.pack(side=tk.LEFT,padx=self.default_padding)
 
             self.custom_title_set=False
             self.set_title(self.disc.get_playing_title())
@@ -185,9 +180,7 @@ class Sound_Controller(ctk.CTkFrame):
         self.root.bind_all("<Button-1>", outside_click)
 
         self.sound_title.pack_forget()
-        self.type_switch.pack_forget()
-        entry_field.pack(side=tk.TOP,padx=5,pady=(2,0))
-        self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+        entry_field.pack(side=tk.LEFT,padx=self.default_padding)
         entry_field.focus()
         self.root.after(100,lambda: entry_field.bind("<Return>", confirm) or entry_field.bind("<Escape>", escape))
 
@@ -227,7 +220,7 @@ class Sound_Controller(ctk.CTkFrame):
         # Song Title
         self.title_font=ctk.CTkFont(family="Arial", size=self.fontsize)
         self.sound_title=ctk.CTkLabel(self,text=song_path.stem,font=self.title_font)
-        self.sound_title.bind("<Double-Button-1>",lambda e: self.edit_title())
+        #self.sound_title.bind("<Double-Button-1>",lambda e: self.edit_title())
         
         # Remove Button
         def remove_slot(event):
