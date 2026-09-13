@@ -1,8 +1,6 @@
 ## TODO
-# - Fix too long Song-Titles
-# - Create Plaliyst from selecting multiple entries
-# - Improved Playlist Player UI (jump forward and backward, song title display)
-# - Scalable UI
+# - KI hook-in - listens and puts fitting songs
+# - Favorite configurations
 
 # -> C++ port (fmod, qt, qtquick/qml)
 # lost features from v2: two channel, max_minutes clipping, random starting point, yt-dlp integration
@@ -235,7 +233,7 @@ class Sound_Controller(ctk.CTkFrame):
         # Volume Slider
         def slider_changed(event):
             if not self.busy and not self.disc is None:
-                self.disc.volume=float(event)
+                self.disc.volume=float(event) # make slide on sound controller range from 0 to 2 (so that middle=1 is default)
         self.slider = ctk.CTkSlider(self,width=80+(self.small_img_size+2*self.default_padding if not self.is_playlist else 0.0),from_=0,to=1,orientation='horizontal',command=slider_changed)
         self.slider.set(0.5)
         self.slider.configure(state="disabled")
@@ -466,8 +464,8 @@ class Master_Controller(ctk.CTkFrame):
         self.speaker_label.grid(column=4, row=0,pady=(4,2))
         self.slider = ctk.CTkSlider(self.output_panel, width=100, from_=0,to=1,orientation='horizontal',command=slider_changed)
         self.slider.grid(column=5,row=0,pady=(4,2))
-        self.slider.set(0.5)
-        slider_changed(0.5)
+        self.slider.set(1.0)
+        slider_changed(1.0)
 
         ## Wavering Slider
         #def wavering_slider_changed(event):
