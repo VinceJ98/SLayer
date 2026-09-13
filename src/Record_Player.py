@@ -121,7 +121,8 @@ class Song:
                     if not os.path.exists(obj.lp_dir):
                         os.mkdir(obj.lp_dir)
                     lp_path=obj.lp_dir / obj.song_path.name
-                    if not os.path.isfile(lp_path):
+                    # create low-pass file if it doesnt exist or doesnt match the current song (based on duration)
+                    if not os.path.isfile(lp_path) or lbr.get_duration(path=str(lp_path))!=obj.duration: 
                         create_lowpass_file(obj.song_path,lp_path)
                         """
                         p=subprocess.Popen("sox \"{}\" \"{}\" lowpass 1000".format(obj.song_path,lp_path),shell=True)
