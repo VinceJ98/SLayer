@@ -2,6 +2,7 @@ import time,os
 import numpy as np
 import librosa as lbr
 from threading import Thread
+import multiprocessing as mp
 import pathlib as pl
 
 import pyaudio
@@ -360,35 +361,44 @@ class Record_Disc:
                 break
         self.set_lp(not lp_active)
 
+def _stream_worker(q, stop):
+    """The actual audio engine."""
+    p = pyaudio.PyAudio()
+    def audio_callback(in_data, chunk_size, time_info, status):
+        if not q.empty():
+            return (q.get(), pyaudio.paContinue)
+        else:
+            return (np.zeros((chunk_size,2),dtype=np.float32), pyaudio.paContinue)
+
+    stream = p.open(format=pyaudio.paFloat32,
+                    channels=2, 
+                    rate=playback_sampling_rate,
+                    output=True,
+                    stream_callback=audio_callback,
+                    frames_per_buffer=playback_chunk_size)
+    stream.start_stream()
+    while not stop.is_set():
+        time.sleep(0.1)    
+    stream.stop_stream()
+    stream.close()
+    p.terminate()
 
 class Record_Player:
-    def callback(self, in_data, chunk_size, time_info, status):
-        if len(self.sounds)==0:
-            data = np.zeros((chunk_size,2),dtype=np.float32)
-        else:
-            data = bezier(self.master_vol)*np.sum([sound.get_next_chunk(chunk_size) for sound in self.sounds],axis=0)
-        data=np.clip(data,-1,1)
-        data=data.astype(np.float32,copy=False).flatten().tobytes() # convert to required pyaudio format
-        return (data, pyaudio.paContinue)
-
     def __init__(self, has_adavol=True):
         self.master_vol=1.0
         self.has_adavol=has_adavol
         self.sounds=[]
 
-        self.p = pyaudio.PyAudio()
-        self.stream = self.p.open(format=pyaudio.paFloat32,
-                        channels=2, 
-                        rate=playback_sampling_rate,
-                        output=True,
-                        stream_callback=self.callback,
-                        frames_per_buffer=playback_chunk_size)
-        self.stream.start_stream()
+        self.data_queue = mp.Queue()
+        self.stop_event = mp.Event()
+
+        self.feeder_thread = Thread(target=self._feeder_thread, daemon=True)
+        self.feeder_thread.start()
+
+        self._launch_audiostream()
 
     def close(self):
-        self.stream.stop_stream()
-        self.stream.close()
-        self.p.terminate()
+        self.stop_event.set()
 
     def add(self,sound):
         # make sure global effects on added sounds are set accordingly to the players settings
@@ -410,10 +420,43 @@ class Record_Player:
         for sound in self.sounds:
             sound.set_adavol(val)
 
+    def reinint_stream(self):
+        self.stop_event.set() 
+        if self.stream_process:
+            self.stream_process.terminate()
+            self.stream_process.join()
+        self._launch_audiostream()
+
     #def set_wavering_amplitude(self,val : float):
     #    self.wavering_amplitude = val
     #    for sound in self.sounds:
     #        sound.wavering_amplitude = val
+
+    def _launch_audiostream(self):
+        """Starts the heavy-lifting playback process."""
+        self.stop_event.clear()
+        self.stream_process = mp.Process(
+            target=_stream_worker, 
+            args=(self.data_queue, self.stop_event), 
+            daemon=True
+        )
+        self.stream_process.start()
+
+    def _get_next_audio_chunk(self):
+        if len(self.sounds)==0:
+            data = np.zeros((playback_chunk_size,2),dtype=np.float32)
+        else:
+            data = bezier(self.master_vol)*np.sum([sound.get_next_chunk(playback_chunk_size) for sound in self.sounds],axis=0)
+        data=np.clip(data,-1,1)
+        data=data.astype(np.float32,copy=False).flatten().tobytes() # convert to required pyaudio format 
+        return data
+
+    def _feeder_thread(self):
+        while True:
+            if self.data_queue.empty():
+                self.data_queue.put(self._get_next_audio_chunk())
+            else:
+                time.sleep(0.01)
 
     def __enter__(self):
         return self
@@ -477,7 +520,7 @@ def create_lowpass_file(input_path, output_path, cutoff=1000, order=2,):
 
 # quick test
 if __name__=="__main__":
-    Buffered_Stream("../music/Adventurous/Adventure Awaits.mp3",2,playback_chunk_size,playback_chunk_size)
+    #Buffered_Stream("../music/Music/Driving/Adventurous/Adventure Awaits.mp3",2,playback_chunk_size,playback_chunk_size)
 
 
     # play/pause, fx, crossfade
@@ -485,12 +528,15 @@ if __name__=="__main__":
 
     with Record_Player() as P:  
         P.add(Record_Disc([
-                                    Song("../music/Adventurous/Adventure Awaits.mp3"),
-                                    Song("../music/Other/Two Hornpipes (Music).mp3"),
-                                    Song("../music/Combat/Witcher 3 Megamix.mp3")],fade_times))
+                                    Song("../music/Music/Driving/Adventurous/Adventure Awaits.mp3"),
+                                    #Song("../music/Other/Two Hornpipes (Music).mp3"),
+                                    #Song("../music/Combat/Witcher 3 Megamix.mp3")
+                                    ],fade_times))
 
-        time.sleep(3)
+        time.sleep(1)
         P.sounds[0].play()
+        time.sleep(5)
+        P.reinint_stream()
         while True:  
             time.sleep(6)
             #SM.sounds[0].toggle_lp() 
