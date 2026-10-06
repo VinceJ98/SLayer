@@ -1,8 +1,9 @@
-import time,os
+import time,os,sys
 import numpy as np
 import librosa as lbr
 from threading import Thread
 import multiprocessing as mp
+import subprocess
 import pathlib as pl
 
 import pyaudio
@@ -390,15 +391,22 @@ class Record_Player:
         self.sounds=[]
 
         self.data_queue = mp.Queue()
-        self.stop_event = mp.Event()
+        self.stop_stream_event = mp.Event()
 
+        self.stop_feeder = False
         self.feeder_thread = Thread(target=self._feeder_thread, daemon=True)
         self.feeder_thread.start()
 
+        self.stop_monitor = False
+        self.device_monitor_thread = Thread(target=self._device_switch_monitor_thread, daemon=True)
+        self.device_monitor_thread.start()
+
         self._launch_audiostream()
 
-    def close(self):
-        self.stop_event.set()
+    def destroy(self):
+        self.stop_stream_event.set()
+        self.stop_feeder = True
+        self.stop_monitor = True
 
     def add(self,sound):
         # make sure global effects on added sounds are set accordingly to the players settings
@@ -421,9 +429,9 @@ class Record_Player:
             sound.set_adavol(val)
 
     def reinint_stream(self):
-        self.stop_event.set() 
+        self.stop_stream_event.set() 
         if self.stream_process:
-            self.stream_process.terminate()
+            self.stream_process.terminate() # is this necessary or even bad?
             self.stream_process.join()
         self._launch_audiostream()
 
@@ -434,10 +442,10 @@ class Record_Player:
 
     def _launch_audiostream(self):
         """Starts the heavy-lifting playback process."""
-        self.stop_event.clear()
+        self.stop_stream_event.clear()
         self.stream_process = mp.Process(
             target=_stream_worker, 
-            args=(self.data_queue, self.stop_event), 
+            args=(self.data_queue, self.stop_stream_event), 
             daemon=True
         )
         self.stream_process.start()
@@ -452,16 +460,28 @@ class Record_Player:
         return data
 
     def _feeder_thread(self):
-        while True:
+        while not self.stop_feeder:
             if self.data_queue.empty():
                 self.data_queue.put(self._get_next_audio_chunk())
             else:
-                time.sleep(0.01)
+                time.sleep(0.33*playback_chunk_size/playback_sampling_rate)
+
+    def _device_switch_monitor_thread(self):
+        self.streaming_device=get_current_sound_device()    
+        while not self.stop_monitor:
+            current_device = get_current_sound_device()
+            if current_device!=self.streaming_device:
+                self.streaming_device=current_device
+                self.reinint_stream()
+            time.sleep(1)
+
 
     def __enter__(self):
         return self
     def __exit__(self,type,value,b):
-        self.close()
+        self.destroy()
+
+
 
 def interpret_state(obj):
     if type(obj) is Record_Disc:
@@ -517,6 +537,25 @@ def create_lowpass_file(input_path, output_path, cutoff=1000, order=2,):
 
         sf.write(str(output_path), filtered_data, samplerate)
 
+def get_current_sound_device():
+    os_type=sys.platform
+    if os_type == "darwin": # macOS
+        try:
+            output = subprocess.check_output(["system_profiler", "SPAudioDataType"], encoding='utf-8')
+            return "".join(output[:output.find("Default Output")].split("\n")[-4:]).strip()
+        except:
+            return None
+            
+    elif os_type == "win32":
+        try:
+            # Simplified Windows probe
+            output = subprocess.check_output(
+                ["powershell", "-Command", "Get-CimInstance Win32_SoundDevice | Select-Object -ExpandProperty Name"], 
+                encoding='utf-8'
+            )
+            return output.strip()
+        except:
+            return None
 
 # quick test
 if __name__=="__main__":
@@ -536,7 +575,7 @@ if __name__=="__main__":
         time.sleep(1)
         P.sounds[0].play()
         time.sleep(5)
-        P.reinint_stream()
+        #P.reinint_stream()
         while True:  
             time.sleep(6)
             #SM.sounds[0].toggle_lp() 

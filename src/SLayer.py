@@ -1,9 +1,8 @@
 ## TODO
 # - KI hook-in - listens and puts fitting songs
-# - Favorite configurations
 
 # -> C++ port (fmod, qt, qtquick/qml)
-# lost features from v2: two channel, max_minutes clipping, random starting point, yt-dlp integration
+# lost features from v2: max_minutes clipping, random starting point, yt-dlp integration
 
 
 import os,sys,random,time
