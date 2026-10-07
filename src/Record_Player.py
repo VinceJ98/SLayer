@@ -362,9 +362,15 @@ class Record_Disc:
                 break
         self.set_lp(not lp_active)
 
-def _stream_worker(q, stop):
+def _stream_worker(q, stop, device_idx):
     """The actual audio engine."""
     p = pyaudio.PyAudio()
+
+    avail_idx= [i for i in range(p.get_host_api_info_by_index(0).get("deviceCount")) \
+                  if p.get_device_info_by_host_api_device_index(0, i).get('maxInputChannels') == 0]
+    if not device_idx in avail_idx:
+        device_idx = None
+
     def audio_callback(in_data, chunk_size, time_info, status):
         if not q.empty():
             return (q.get(), pyaudio.paContinue)
@@ -376,13 +382,21 @@ def _stream_worker(q, stop):
                     rate=playback_sampling_rate,
                     output=True,
                     stream_callback=audio_callback,
-                    frames_per_buffer=playback_chunk_size)
+                    frames_per_buffer=playback_chunk_size,
+                    output_device_index=device_idx)
     stream.start_stream()
     while not stop.is_set():
         time.sleep(0.1)    
     stream.stop_stream()
     stream.close()
     p.terminate()
+
+def _get_devices_worker(devices_dict):
+    p = pyaudio.PyAudio()
+    devices_dict.update({p.get_device_info_by_host_api_device_index(0, i).get('name'):i \
+                        for i in range(p.get_host_api_info_by_index(0).get("deviceCount")) \
+                        if p.get_device_info_by_host_api_device_index(0, i).get('maxInputChannels') == 0})
+    
 
 class Record_Player:
     def __init__(self, has_adavol=True):
@@ -397,16 +411,16 @@ class Record_Player:
         self.feeder_thread = Thread(target=self._feeder_thread, daemon=True)
         self.feeder_thread.start()
 
-        self.stop_monitor = False
-        self.device_monitor_thread = Thread(target=self._device_switch_monitor_thread, daemon=True)
-        self.device_monitor_thread.start()
+        #self.stop_monitor = False
+        #self.device_monitor_thread = Thread(target=self._device_switch_monitor_thread, daemon=True)
+        #self.device_monitor_thread.start()
 
         self._launch_audiostream()
 
     def destroy(self):
         self.stop_stream_event.set()
         self.stop_feeder = True
-        self.stop_monitor = True
+        #self.stop_monitor = True
 
     def add(self,sound):
         # make sure global effects on added sounds are set accordingly to the players settings
@@ -428,27 +442,38 @@ class Record_Player:
         for sound in self.sounds:
             sound.set_adavol(val)
 
-    def reinint_stream(self):
+    def reinint_stream(self,audio_device_idx=None):
+        if audio_device_idx==self.current_audio_device_idx:
+            pass
         self.stop_stream_event.set() 
         if self.stream_process:
             self.stream_process.terminate() # is this necessary or even bad?
             self.stream_process.join()
-        self._launch_audiostream()
+        self._launch_audiostream(audio_device_idx)
+
+    def get_available_devices(self):
+        devices_dict = mp.Manager().dict()
+        proc = mp.Process(target=_get_devices_worker, args=(devices_dict,))
+        proc.start()
+        proc.join()
+        return devices_dict
 
     #def set_wavering_amplitude(self,val : float):
     #    self.wavering_amplitude = val
     #    for sound in self.sounds:
     #        sound.wavering_amplitude = val
 
-    def _launch_audiostream(self):
+    def _launch_audiostream(self,audio_device_idx=None):
         """Starts the heavy-lifting playback process."""
         self.stop_stream_event.clear()
+        self.current_audio_device_idx=audio_device_idx
         self.stream_process = mp.Process(
             target=_stream_worker, 
-            args=(self.data_queue, self.stop_stream_event), 
+            args=(self.data_queue, self.stop_stream_event, audio_device_idx), 
             daemon=True
         )
         self.stream_process.start()
+        
 
     def _get_next_audio_chunk(self):
         if len(self.sounds)==0:
