@@ -35,7 +35,7 @@ music_colors=ctk.ThemeManager.theme["CTkButton"]["fg_color"]
 ambience_colors=("#408C44","#275429")
 area_colors=['gray90', 'gray12']
 
-class Sound_Controller(ctk.CTkFrame):
+class Sound_Controller():
     img_size=40
     small_img_size=40//1.7
 
@@ -81,6 +81,10 @@ class Sound_Controller(ctk.CTkFrame):
             if self.disc is not None:
                 self.disc.wavering_amplitude=0.0
 
+        next_frame_idx=(self.gui.controller_frames.index(self.root) + 1)%len(self.gui.controller_frames)
+        next_frame=self.gui.controller_frames[next_frame_idx]
+        self.gui.put_controller(self,next_frame)
+
         self.refresh_type_ui(clicked=True)
    
     def refresh_type_ui(self,clicked=False):
@@ -89,13 +93,15 @@ class Sound_Controller(ctk.CTkFrame):
             self.pause_image = self.pause_image_green
             self.fx_image = self.fx_image_green
             self.slider.configure(button_color=ambience_colors[0],
-                                  button_hover_color=ambience_colors[1])
+                                  button_hover_color=ambience_colors[1],
+                                  progress_color=ambience_colors)
         else:
             self.play_image = self.play_image_black
             self.pause_image = self.pause_image_blue
             self.fx_image = self.fx_image_blue
-            self.slider.configure(button_color=ctk.ThemeManager.theme["CTkSlider"]["button_color"],
-                                  button_hover_color=ctk.ThemeManager.theme["CTkSlider"]["button_hover_color"])
+            self.slider.configure(button_color=music_colors[0],
+                                  button_hover_color=music_colors[1],
+                                  progress_color=music_colors)
 
         self.type_switch.configure(text="Ambience" if self.is_ambience else "Music",text_color=ambience_colors[clicked] if self.is_ambience else music_colors[clicked])
 
@@ -109,13 +115,13 @@ class Sound_Controller(ctk.CTkFrame):
 
     def set_title(self,title):
         self.title=title
-        self.after(0,lambda:self.fit_title())
+        self.master_frame.after(0,lambda:self.fit_title())
 
     def fit_title(self):
         display_title=self.title
         title_width=self.title_font.measure(display_title)
 
-        available_width = self.width - 2*5
+        available_width = self.sound_title_frame.winfo_width()-2*5
         # try cutting playlist title first if theres not enough space
         if title_width>available_width and self.is_playlist and len(display_title.split(" - "))>1: 
             display_title=" - ".join(display_title.split(" - ")[1:])
@@ -129,37 +135,30 @@ class Sound_Controller(ctk.CTkFrame):
             display_title+="..."
         self.sound_title.configure(text=display_title)
 
-    def __init__(self, root, gui, player, song_path, has_lp=True, is_ambience=False, *args, **kwargs):
-        super().__init__(root,*args,**kwargs, width=self.width, height=self.height)
+    def build_ui(self, root, *args, **kwargs):
+        if self.master_frame is not None:
+            self.master_frame.destroy()
 
         self.root=root
-        self.gui=gui
-        self.player=player
-        self.song_path=song_path
-        self.has_lp=has_lp
-        self.is_ambience=is_ambience
+        self.master_frame = ctk.CTkFrame(self.root,*args,**kwargs, width=self.width,height=self.height)
 
-        self.disc=None
-        self.busy=True
-
-        self.is_playlist=self.song_path.is_dir()
-
-        self.grid_propagate(False)
-        self.pack_propagate(False)
-        self.rowconfigure(1,weight=1)
-        self.columnconfigure(0,weight=1)
-        self.columnconfigure(1,weight=1)
-        self.columnconfigure(2,weight=1)
-        self.columnconfigure(3,weight=1)
+        #self.grid_propagate(False)
+        #self.pack_propagate(False)
+        self.master_frame.rowconfigure(0,weight=0)
+        self.master_frame.rowconfigure(1,weight=1)
+        self.master_frame.columnconfigure(0,weight=0)
+        self.master_frame.columnconfigure(1,weight=0)
+        self.master_frame.columnconfigure(2,weight=1)
+        self.master_frame.columnconfigure(3,weight=0)
 
         ## Create Elements
 
-        self.upper_frame=ctk.CTkFrame(self,fg_color="transparent")
+        self.upper_frame=ctk.CTkFrame(self.master_frame,fg_color="transparent")
 
         # Song Title
         self.title_font=ctk.CTkFont(family="Arial", size=self.fontsize)
         self.sound_title_frame=ctk.CTkFrame(self.upper_frame,fg_color="transparent")
-        self.sound_title=ctk.CTkLabel(self.sound_title_frame,pady=1,text=song_path.stem,font=self.title_font,height=self.title_font.metrics('linespace'))
+        self.sound_title=ctk.CTkLabel(self.sound_title_frame,pady=1,text=self.song_path.stem,font=self.title_font,height=self.title_font.metrics('linespace'))
 
         # Playlist Control
         if self.is_playlist:
@@ -183,17 +182,16 @@ class Sound_Controller(ctk.CTkFrame):
                 self.destroy()
         self.remove_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"quit.png")),size=(self.img_size,self.img_size))
         self.remove_disabled_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"quit_grey.png")),size=(self.img_size,self.img_size))
-        self.remove_button=ctk.CTkLabel(self, text=None, image=self.remove_disabled_image,padx=0,pady=0)
-        self.remove_button.configure(image=self.remove_disabled_image)
+        self.remove_button=ctk.CTkLabel(self.master_frame, text=None, image=self.remove_disabled_image,padx=0,pady=0)
+        self.remove_button.configure(image=self.remove_image)
         self.remove_button.bind("<Button-1>", remove_slot)
         
         # Volume Slider
         def slider_changed(event):
             if not self.busy and not self.disc is None:
                 self.disc.volume=2*float(event) # make slider range from 0 to 2 (so that middle is default)
-        self.slider = ctk.CTkSlider(self,width=100,from_=0,to=1,orientation='horizontal',command=slider_changed)
+        self.slider = ctk.CTkSlider(self.master_frame,from_=0,to=1,orientation='horizontal',progress_color=ambience_colors if self.is_ambience else music_colors,command=slider_changed)
         self.slider.set(0.5)
-        self.slider.configure(state="disabled")
 
         # FX Button
         if self.has_lp:
@@ -201,8 +199,8 @@ class Sound_Controller(ctk.CTkFrame):
             self.fx_image_green =ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_green.png")),size=(self.img_size,self.img_size))
             self.noFx_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_black.png")),size=(self.img_size,self.img_size))
             self.fx_disabled_image =ctk.CTkImage(Image.open(os.path.join(resource_folder,"fx_grey.png")),size=(self.img_size,self.img_size))
-            self.fx_button=ctk.CTkLabel(self, text=None, image=self.fx_disabled_image,padx=0,pady=0)
-            self.fx_button.configure(image=self.fx_disabled_image)
+            self.fx_button=ctk.CTkLabel(self.master_frame, text=None, image=self.fx_disabled_image,padx=0,pady=0)
+            self.fx_button.configure(image=self.noFx_image)
             self.fx_button.bind("<Button-1>", self.toggle_lp)   
 
         # Play Button
@@ -214,7 +212,7 @@ class Sound_Controller(ctk.CTkFrame):
         self.pause_image_blue=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_blue.png")),size=(self.img_size,self.img_size))
         self.pause_image_green=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_green.png")),size=(self.img_size,self.img_size))
         self.pause_disabled_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"pause_grey.png")),size=(self.img_size,self.img_size))
-        self.play_button=ctk.CTkLabel(self, text=None, image=self.play_disabled_image,padx=0,pady=0)
+        self.play_button=ctk.CTkLabel(self.master_frame, text=None, image=self.play_image_black,padx=0,pady=0)
         self.play_button.bind("<Button-1>", self.toggle)
 
         # Type Label/Switch
@@ -229,28 +227,58 @@ class Sound_Controller(ctk.CTkFrame):
 
         ## Place Elements
 
-        self.upper_frame.grid(column=0,row=0,columnspan=4,pady=(10,0),padx=(10,10))
+        self.upper_frame.grid(column=0,row=0,columnspan=4,pady=(10,0),padx=(10,10),sticky="we")
         if self.is_playlist:
             self.backward_button.pack(side=tk.TOP,anchor="n")
             self.forward_button.pack(side=tk.TOP,anchor="n")
 
             self.backward_button_frame.pack(side=tk.LEFT,fill="y")
-            self.sound_title_frame.pack(side=tk.LEFT,expand=True,fill="x")
-            self.forward_button_frame.pack(side=tk.LEFT,fill="y")
+            self.forward_button_frame.pack(side=tk.RIGHT,fill="y")
+            self.sound_title_frame.pack(side=tk.RIGHT,expand=True,fill="x")
+            
         else:
-            self.sound_title_frame.pack(side=tk.LEFT,expand=True)
+            self.sound_title_frame.pack(side=tk.LEFT,expand=True,fill="x")
         self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
         self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
 
-        self.play_button.grid(column=0, row=1,padx=(8,0),pady=(0,5))
+        self.play_button.grid(column=0, row=1,padx=(10,0),pady=(0,5))
         if self.has_lp:
             self.fx_button.grid(column=1, row=1,padx=0,pady=(0,5))
 
-        self.slider.grid(column=2,row=1,padx=0,pady=(0,5))
-        self.remove_button.grid(column=3, row=1,padx=(0,8),pady=(0,5))
+        self.slider.grid(column=2,row=1,padx=0,pady=(0,5),sticky="we")
+        self.remove_button.grid(column=3, row=1,padx=(0,10),pady=(0,5))
                          
         self.refresh_type_ui()
-        self.set_title(song_path.stem)
+        self.set_title(self.song_path.stem)
+
+        if self.busy:
+            self._deactivate_ui()
+
+    # make placable like a regular frame
+    def grid(self, *args, **kwargs):
+        self.master_frame.grid(*args,**kwargs)
+
+    def place(self, *args, **kwargs):
+        self.master_frame.place(*args,**kwargs)
+
+    def pack(self, *args, **kwargs):
+        self.master_frame.pack(*args,**kwargs)
+
+    def __init__(self, root, gui, player, song_path, has_lp=True, is_ambience=False, *args, **kwargs):
+        
+        self.gui=gui
+        self.player=player
+        self.song_path=song_path
+        self.has_lp=has_lp
+        self.is_ambience=is_ambience
+
+        self.disc=None
+        self.busy=True
+
+        self.is_playlist=self.song_path.is_dir()
+
+        self.master_frame=None
+        self.build_ui(root,*args,**kwargs)
 
         # load song
         thr = Thread(target=self.load_song,args=(self.song_path,))
@@ -259,10 +287,38 @@ class Sound_Controller(ctk.CTkFrame):
     def destroy(self):
         if self.disc is not None:
             self.player.remove(self.disc)
-        super().destroy()
+        self.master_frame.destroy()
         self.gui.remove_controller(self)
 
+    def _activate_ui(self):
+        if self.is_playlist:
+            self.forward_button.configure(image=self.forward_image_black)
+            self.backward_button.configure(image=self.backward_image_black)
+        self.play_button.configure(image=self.play_image)
+        if self.disc.has_lp:
+            self.fx_button.configure(image=self.noFx_image)
+        self.remove_button.configure(image=self.remove_image)
+        self.slider.configure(state="normal")
+        self.slider.set(0.5)
+
+    def _deactivate_ui(self):
+        if self.is_playlist:
+            self.forward_button.configure(image=self.forward_image_grey)
+            self.backward_button.configure(image=self.backward_image_grey)
+        self.play_button.configure(image=self.play_disabled_image)
+        self.fx_button.configure(image=self.fx_disabled_image)
+        self.remove_button.configure(image=self.remove_disabled_image)
+        self.slider.configure(state="disabled")
+        self.slider.set(0.5)
+
     def load_song(self, path):
+        # deactivate UI
+        self.busy=True
+        self._deactivate_ui()
+
+        message=" (Loading...)"
+        self.set_title(self.title+message)
+
         try:
             # if path is a file
             if path.is_file():
@@ -296,22 +352,10 @@ class Sound_Controller(ctk.CTkFrame):
         self.disc.volume=float(0.5)
         self.disc.wavering_amplitude=self.use_wavering_amplitude if self.is_ambience else 0.0
 
-        # dont change gui elements in a thread but delegate to the main thred
-        def activate():
-            if self.is_playlist:
-                self.forward_button.configure(image=self.forward_image_black)
-                self.backward_button.configure(image=self.backward_image_black)
-            self.play_button.configure(image=self.play_image)
-            if self.disc.has_lp:
-                self.fx_button.configure(image=self.noFx_image)
-            self.remove_button.configure(image=self.remove_image)
-            self.slider.configure(state="normal")
-            self.slider.set(0.5)
-            self.busy=False
-
-        self.root.after(5,activate)
+        self.busy=False
+        self._activate_ui()
+        self.set_title(self.title.replace(message,""))
         
-
 class Master_Controller(ctk.CTkFrame):
     img_size=50
     hw_ratio=1/3.2
@@ -416,14 +460,14 @@ class Master_Controller(ctk.CTkFrame):
         Thread(target=lambda: update_device_list()).start()
 
 class GUI:
-    padding=12
+    padding=15
 
     logo_width=160
     logo_hw_ratio=7/16
     logo_height=logo_hw_ratio*logo_width
 
     #max_controllers=20
-    n_controller_cols=1
+    n_music_cols=1
     
     def __init__(self, root, music_dir, autoset_tags_from_folders=False):
         root.title('Sound Layer')
@@ -431,15 +475,15 @@ class GUI:
         self.music_dir=music_dir
         self.lp_dir=self.music_dir / "_fx"
 
-        self.controllers=[]
         self.player=Record_Player()
 
         root.columnconfigure(0,weight=1, uniform="equal", minsize=200)
         root.columnconfigure(1,weight=3, uniform="equal")
         root.rowconfigure(0,weight=1, uniform="equal")
 
-        #self.song_selector = Song_Selector(root, load_cmd=self.add_controller, music_dir=music_dir, autoset_tags_from_folders=autoset_tags_from_folders)
-        self.song_selector = Song_Selector(root, load_cmd=lambda path: self.root.after_idle(lambda:self.add_controller(path)), music_dir=music_dir, fg_color=area_colors, corner_radius=10)
+        self.song_selector = Song_Selector(root, load_cmd=lambda path: 
+                                                    self.root.after_idle(lambda: self.put_controller(Sound_Controller(self.controller_frames[0],self,self.player,path,has_lp=True),self.controller_frames[0])), 
+                                           music_dir=music_dir, fg_color=area_colors, corner_radius=10)
         self.song_selector.grid(row=0,column=0,sticky="nsew",padx=(self.padding,self.padding/2),pady=self.padding)
 
         self.side_frame=ctk.CTkFrame(root,fg_color="transparent")
@@ -451,7 +495,7 @@ class GUI:
         self.top_bar.columnconfigure(0,weight=1)
         #self.top_bar.columnconfigure(1,weight=1,uniform="equal")
         self.top_bar.rowconfigure(0,weight=1)
-        self.top_bar.grid(row=0,column=0,sticky="nsew",pady=(0,self.padding/2))
+        self.top_bar.grid(row=0,column=0,columnspan=2,sticky="nsew",pady=(0,self.padding/2))
 
         self.title_image=ctk.CTkImage(Image.open(os.path.join(resource_folder,"logo.png")),size=(self.logo_width,self.logo_height))
         self.title=ctk.CTkLabel(self.top_bar, image=self.title_image, text="",height=self.logo_height)
@@ -459,17 +503,32 @@ class GUI:
         #self.title.grid(row=0,column=0,padx=(0,35),pady=(0,10),stick="nsew")
         self.title.place(relx=0.33,rely=0.55,anchor=ctk.CENTER)
         self.side_frame.rowconfigure(0,weight=0,minsize=1.4*self.logo_height)
+        self.side_frame.rowconfigure(1,weight=0)
+        self.side_frame.rowconfigure(2,weight=1)
+        
 
         self.master_controller=Master_Controller(self.top_bar,self.player, self, fg_color=area_colors, corner_radius=10)
         self.master_controller.grid(row=0,column=0,sticky="e")
 
-        self.music_frame=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color=area_colors,border_width=0)
-        self.music_frame._scrollbar.grid_configure(padx=(0, 10))
-        self.music_frame._scrollbar.configure(width=15,height=0)
-        # make invisible and enable later when needed
-        self.music_frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTkFrame"]["fg_color"])
-        self.music_frame.columnconfigure(0,weight=1,uniform="equal")
-        self.music_frame.grid(row=1,column=0,sticky="nsew",pady=(self.padding/2,0))
+        self.controller_frames=[]
+        controller_frame_titles=["MUSIC","AMBIENCE"]
+        self.side_frame.columnconfigure(0,weight=1)
+        self.side_frame.columnconfigure(1,weight=0,minsize=1.2*Sound_Controller.default_width+2*self.padding)
+        for i in range(2):
+            fr=ctk.CTkScrollableFrame(self.side_frame,corner_radius=10,fg_color=area_colors,border_width=0)
+            fr._scrollbar.grid_configure(padx=self.padding/3,pady=1.5*self.padding)
+            # make invisible and enable later when needed
+            fr._scrollbar.configure(button_hover_color=area_colors[1],button_color=area_colors[1],width=15)
+            fr.columnconfigure(0,weight=1,uniform="equal")
+            fr.grid(row=2,column=i,sticky="nsew",pady=(self.padding/2,0),padx=(0,self.padding/2))
+            self.controller_frames.append(fr)
+        
+            fr_title = ctk.CTkLabel(self.side_frame,text=controller_frame_titles[i],font=("Helvetica",20),text_color=fr.cget("border_color"))
+            fr_title.grid(row=1,column=i,sticky="nw",padx=1.5*self.padding,pady=(self.padding/2,0)) # use large columnspan to always center even when col-num changes
+
+        # store controllers in dict for corresponding frame they are currently in
+        self.controllers={f:[] for f in self.controller_frames}
+        self.music_frame,self.ambience_frame=self.controller_frames # short-hand notation
 
         self.size=(0,0)
         self.side_frame.bind("<Configure>", self.on_resize, add="+")
@@ -484,7 +543,8 @@ class GUI:
 
         # force the frames to update their sizes first before calculating if we need to adjust
         self.top_bar.update_idletasks()
-        self.music_frame.update_idletasks() 
+        for fr in self.controller_frames:
+            fr.update_idletasks() 
         self.size=(self.root.winfo_width(),self.root.winfo_height())
 
         # show/hide logo depending on the space available
@@ -501,68 +561,90 @@ class GUI:
             self.title.place(relx=0.33,rely=0.55,anchor=ctk.CENTER)
             self.master_controller.grid_configure(sticky="e")
 
-        # adjust number of controller columns
-        if self.controllers:
-            prev_cols=self.n_controller_cols
-            self.n_controller_cols=max(1,int(np.floor((self.music_frame.winfo_width()-self.padding)/(self.controllers[0].winfo_reqwidth()+self.padding+10))))
-            
-            if prev_cols!=self.n_controller_cols:
-                for i in range(max(prev_cols,self.n_controller_cols)):
-                    self.music_frame.columnconfigure(i,weight=1 if i<self.n_controller_cols else 0,uniform="equal" if i<self.n_controller_cols else "")
-                for i,sc in enumerate(self.controllers):
-                    self.place_controller(sc,i)
+        # adjust number of music columns dynamically
+        prev_cols=self.n_music_cols
+        self.n_music_cols=max(1,int(np.floor((self.music_frame.winfo_width()-self.padding)/(Sound_Controller.default_width+self.padding+10))))
+        if prev_cols!=self.n_music_cols:
+            for i in range(max(prev_cols,self.n_music_cols)):
+                self.music_frame.columnconfigure(i,weight=1 if i<self.n_music_cols else 0,uniform="equal" if i<self.n_music_cols else "empty")
+            for sc in self.controllers[self.music_frame]: # re-position all controllers in the music frame
+                self.update_controller_location(sc)
+        # refit title also when no cols were changed
+        for sc in self.controllers[self.music_frame]:
+            sc.fit_title()
 
-    def place_controller(self,sc,slot_id):
-        row=int(slot_id/self.n_controller_cols)
-        col=slot_id%self.n_controller_cols
+    # put a controller in the given frame while keeping the internal bookkeeping intact
+    # (ensures controller uniqueness, so putting a controller already tracked 
+    #  by the internal lists will simply move it and not create a copy!)
+    def put_controller(self, sc, frame):
+        # is this controller assigned to a different frame and placed in that corresponding list? -> remove it first
+        if sc.root!=frame and sc.root in self.controllers and sc in self.controllers[sc.root]:
+            self.remove_controller(sc)
+        
+        if sc not in self.controllers[frame]:
+            self.controllers[frame].append(sc)
 
-        sc.grid(row=row,column=col, 
-                padx=(self.padding if col==0 else self.padding/2, self.padding if col==(self.n_controller_cols-1) else self.padding/2),
-                pady=(self.padding if row==0 else self.padding/2, self.padding if row==int(slot_id/self.n_controller_cols) else self.padding/2),
-                ipadx=5,
-                ipady=5,
-                sticky=""
-                )
-        self.music_frame.update_idletasks()
+        self.update_controller_location(sc)
 
-        # show/hide scroll-bar depending on list-length
-        #if self.music_frame.winfo_height()>=self.music_frame._parent_canvas.winfo_height():
-        #    self.music_frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTkFrame"]["fg_color"])
-        #else:
-        #    self.music_frame._scrollbar.configure(button_color=self.music_frame.cget("fg_color"))
+    def remove_controller(self, sc):         
+        # can only remove a controller that is placed in one of our frames
+        if not (sc.root in self.controllers and sc in self.controllers[sc.root]):
+            return
 
-    def add_controller(self, path):
-        # no slots available
-        #if len(self.controllers)>=self.max_controllers:
-        #    return False
-        def task():
-            slot_id=len(self.controllers)
-            sc=Sound_Controller(self.music_frame,self,self.player,path,has_lp=True)
-            self.controllers.append(sc)
-            self.place_controller(sc,slot_id)
-            if len(self.controllers)==1: # call resize if this is the first controller we add
-                self.on_resize(None)
+        controller_column=self.controllers[sc.root]
+        pop_idx=controller_column.index(sc)
+        controller_column.pop(pop_idx)
 
-        self.root.after(10,task())
-
-    def remove_controller(self, obj):
-        def task():
-            obj_id=None
-            for slot_id,sc in enumerate(self.controllers):
-                # if we are past the removed object move all following controllers one slot to the front to fill the gap
-                if obj_id is not None:
-                    self.place_controller(sc,slot_id-1)
-                if sc is obj:
-                    obj_id=slot_id
-            if obj_id is not None:
-                self.controllers.pop(obj_id)
-
-        self.root.after(10,task())
+        for other_sc in controller_column[pop_idx:]:
+            self.update_controller_location(other_sc)
 
     def destroy(self):
         self.player.destroy()  
         self.root.destroy()
              
+    # update a controllers location according to its position in the internal list
+    def update_controller_location(self,sc):
+        frame=None
+        controller_column=None
+        # Find the controller in the internal lists
+        # search in the current UI-assigned column first
+        if sc in self.controllers[sc.root]:
+            frame=sc.root
+            controller_column=self.controllers[sc.root]
+        # search other columns
+        for f,ccol in self.controllers.items():
+            if f!=sc.root and sc in ccol:
+                frame=f
+                controller_column=ccol
+        # pass if controller is not found in any internal list
+        if frame is None or controller_column is None:
+            return
+
+        # remove and move the controller if it is currently assigned to a dfferent frame
+        if sc.root!=frame:
+            self.remove_controller(sc)
+            sc.build_ui(frame)
+
+        slot_id=self.controllers[frame].index(sc)
+        c_cols=self.n_music_cols if frame==self.music_frame else 1
+
+        row=int(slot_id/c_cols) # zero-row reserved for title
+        col=slot_id%c_cols
+        sc.grid(row=row,column=col, 
+                padx=(self.padding, 0 if col==(c_cols-1) else self.padding), # last columns padding is occupied by scroll-bar
+                pady=self.padding,
+                ipadx=5,
+                ipady=5,
+                sticky="we"
+                )
+
+        frame.update_idletasks()
+        # show/hide scroll-bar depending on list-length
+        if frame.winfo_height()>=frame._parent_canvas.winfo_height():
+            frame._scrollbar.configure(button_color=ctk.ThemeManager.theme["CTkFrame"]["fg_color"],button_hover_color=ctk.ThemeManager.theme["CTkFrame"]["border_color"])
+        else:
+            frame._scrollbar.configure(button_color=frame.cget("fg_color"),button_hover_color=frame.cget("fg_color"))
+
 
     def show_error_message(self, msg, duration=5000):
         # Create the label
