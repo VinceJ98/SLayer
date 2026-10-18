@@ -49,6 +49,30 @@ class Sound_Controller():
     width=int(default_width * scale)
     height=int(default_width*hw_ratio * scale)
 
+    def __init__(self, root, gui, player, song_path, has_lp=True, is_ambience=False, *args, **kwargs):
+        self.gui=gui
+        self.player=player
+        self.song_path=song_path
+        self.has_lp=has_lp
+        self.is_ambience=is_ambience
+
+        self.disc=None
+        self.busy=True
+        self.title=song_path.stem
+        self.display_title=self.title
+
+        self.is_playlist=self.song_path.is_dir()
+
+        self.master_frame=None
+        self.build_args=args
+        self.build_kwargs=kwargs
+        self.build_ui(root,*args,**kwargs)
+
+        # load song
+        thr = Thread(target=self.load_song,args=(self.song_path,))
+        thr.start()
+
+
     ## Play Button
     def toggle(self,event=None):
         if not self.busy and self.disc is not None:
@@ -104,7 +128,7 @@ class Sound_Controller():
                                   button_hover_color=music_colors[1],
                                   progress_color=music_colors)
 
-        self.type_switch.configure(text="Ambience" if self.is_ambience else "Music",text_color=ambience_colors[clicked] if self.is_ambience else music_colors[clicked])
+        #self.type_switch.configure(text="Ambience" if self.is_ambience else "Music",text_color=ambience_colors[clicked] if self.is_ambience else music_colors[clicked])
 
         # switch icons if we are currently showing colored variants
         if not self.busy and self.disc is not None:
@@ -135,13 +159,19 @@ class Sound_Controller():
                 title_width=self.title_font.measure(display_title+"...")
             display_title+="..."
         self.sound_title.configure(text=display_title)
+        self.display_title=display_title
 
+    # will use the last supplied args and kwargs if none are specified
     def build_ui(self, root, *args, **kwargs):
         if self.master_frame is not None:
             self.master_frame.destroy()
 
         self.root=root
-        self.master_frame = ctk.CTkFrame(self.root,*args,**kwargs)
+        if len(args)!=0:
+            self.build_args=args
+        if len(kwargs)!=0:
+            self.build_kwargs=kwargs
+        self.master_frame = ctk.CTkFrame(self.root,*self.build_args,**self.build_kwargs)
 
         #self.grid_propagate(False)
         #self.pack_propagate(False)
@@ -159,7 +189,7 @@ class Sound_Controller():
         # Song Title
         self.title_font=ctk.CTkFont(family="Arial", size=self.fontsize)
         self.sound_title_frame=ctk.CTkFrame(self.upper_frame,fg_color="transparent")
-        self.sound_title=ctk.CTkLabel(self.sound_title_frame,pady=1,text=self.song_path.stem,font=self.title_font,height=self.title_font.metrics('linespace'))
+        self.sound_title=ctk.CTkLabel(self.sound_title_frame,pady=1,text=self.display_title,font=self.title_font,height=self.title_font.metrics('linespace'))
 
         # Playlist Control
         if self.is_playlist:
@@ -216,13 +246,13 @@ class Sound_Controller():
         self.play_button.bind("<Button-1>", self.toggle)
 
         # Type Label/Switch
-        self.type_switch=ctk.CTkLabel(self.sound_title_frame, text="Ambience" if self.is_ambience else "Music",
-                                        fg_color="transparent",
-                                        text_color=ambience_colors[0] if self.is_ambience else music_colors[0],
-                                        font=("Arial",self.fontsize//1.1),height=0)
-        self.type_switch.bind("<Button-1>", command=self.toggle_type)
-        self.type_switch.bind("<Leave>", lambda e: self.type_switch.configure(text_color=ambience_colors[0] if self.is_ambience else music_colors[0]))
-        self.type_switch.bind("<Enter>", lambda e: self.type_switch.configure(text_color=ambience_colors[1] if self.is_ambience else music_colors[1]))
+        #self.type_switch=ctk.CTkLabel(self.sound_title_frame, text="Ambience" if self.is_ambience else "Music",
+        #                                fg_color="transparent",
+        #                                text_color=ambience_colors[0] if self.is_ambience else music_colors[0],
+        #                                font=("Arial",self.fontsize//1.1),height=0)
+        #self.type_switch.bind("<Button-1>", command=self.toggle_type)
+        #self.type_switch.bind("<Leave>", lambda e: self.type_switch.configure(text_color=ambience_colors[0] if self.is_ambience else music_colors[0]))
+        #self.type_switch.bind("<Enter>", lambda e: self.type_switch.configure(text_color=ambience_colors[1] if self.is_ambience else music_colors[1]))
         
 
         ## Place Elements
@@ -249,82 +279,91 @@ class Sound_Controller():
         self.remove_button.grid(column=3, row=1,padx=(0,10),pady=(0,5))
                          
         self.refresh_type_ui()
-        self.set_title(self.song_path.stem)
-
-        for el in [self.master_frame,self.upper_frame,self.sound_title_frame,self.sound_title]:
+        
+        self.draggable_elements=[self.master_frame,self.upper_frame,self.sound_title_frame,self.sound_title]
+        for el in self.draggable_elements:
             el.bind("<ButtonPress-1>", self._on_drag_start)
-            el.bind("<B1-Motion>", self._on_drag_motion)
-            el.bind("<ButtonRelease-1>", self._on_drag_end)
-
 
         if self.busy:
             self._deactivate_ui()
+        else:
+            self._activate_ui()
+
+        self.root.after(0,lambda: self.fit_title())
 
     def _on_drag_start(self, event):
         self._dragging = True
         self.original_frame = self.root
         self._drag_offset_x = self.master_frame.winfo_rootx()-event.x_root
         self._drag_offset_y = self.master_frame.winfo_rooty()-event.y_root-57 # will jump without this offset, I don't know why...
-        self.gui.remove_controller(self)
+        prev_dims=(self.master_frame.winfo_width(),self.master_frame.winfo_height())
+        self.original_idx=self.gui.remove_controller(self)
+        self.drag_placeholder = Placeholder_Controller(self.root,border_width=2,width=prev_dims[0],height=prev_dims[1]-10)
+        self.gui.put_controller(self.drag_placeholder,self.root,idx=self.original_idx)
 
         def replace():
-            prev_dims=(self.master_frame.winfo_width(),self.master_frame.winfo_height())
             self.master_frame.grid_forget()
             self.build_ui(self.gui.root)
+            for el in self.draggable_elements:
+                el.bind("<B1-Motion>", self._on_drag_motion)
+                el.bind("<ButtonRelease-1>", self._on_drag_end)
             self.master_frame.grid_propagate(False)
             self.master_frame.configure(width=prev_dims[0],height=prev_dims[1])
             self.master_frame.place(x=event.x_root+self._drag_offset_x,y=event.y_root+self._drag_offset_y)
-            self.gui.root.update_idletasks()
             self.master_frame.lift()
         self.root.after_idle(lambda: replace())
 
     def _on_drag_motion(self, event):
-        """Move the frame during drag."""
         if not self._dragging:
             return
 
-        # Calculate movement
         x = event.x_root + self._drag_offset_x
         y = event.y_root + self._drag_offset_y
 
-        # Update window position
         self.master_frame.place(x=x,y=y)
-        #self.root.geometry(f"+{x}+{y}")
 
-        # Update drag start point
-        self._drag_start_x = event.x_root
-        self._drag_start_y = event.y_root
+        placement_frame,placement_idx = self.get_placement(event.x_root,event.y_root)
+        if placement_frame is None:
+            return
+        self.gui.put_controller(self.drag_placeholder,placement_frame,placement_idx)
 
     def _on_drag_end(self, event):
-        """End dragging and reattach to new parent frame."""
         self._dragging = False
-        mouse_coord=(event.x_root,event.y_root)
-        
-        for i,cframe in enumerate(self.gui.controller_frames):
-            cframe_corner=(cframe.winfo_rootx(),cframe.winfo_rooty())
-            cframe_extent=self.gui.side_frame.grid_bbox(i,2)[2:]
-            if cframe_corner[0]<mouse_coord[0] and mouse_coord[0]<cframe_corner[0]+cframe_extent[0]\
-            and cframe_corner[1]<mouse_coord[1] and mouse_coord[1]<cframe_corner[1]+cframe_extent[1]:
-                self.gui.put_controller(self,cframe)
-                return
-        # put back into old frame if we didn't drag into a valid place
-        self.gui.put_controller(self,self.original_frame)
+        for el in self.draggable_elements:
+            el.unbind("<B1-Motion>")
+            el.unbind("<ButtonRelease-1>")
+        self.gui.remove_controller(self.drag_placeholder)
+        self.drag_placeholder.destroy()
 
-    def find_target_frame(self, x, y):
-        """Find the frame under the cursor at (x, y)."""
-        # Get the widget at the cursor position
-        widget = self.master_frame.winfo_containing(x, y)
-        if widget is None:
-            return None
+        placement_frame,placement_idx = self.get_placement(event.x_root,event.y_root)
 
-        # Traverse up the hierarchy to find a frame that is a DraggableFrame
-        while widget:
-            if isinstance(widget, ctk.CTkFrame):
-                return widget
-            widget = widget.master
+        if placement_frame is None:
+            # put back into old frame if we didn't drag into a valid place
+            self.gui.put_controller(self,self.original_frame,self.original_idx)
+            return
 
-        # If no DraggableFrame found, return the root window
-        return self.master
+        self.gui.put_controller(self,placement_frame,placement_idx)
+
+
+    # returns a placable frame and placement-idx if the given position is hovering over a valid spot
+    def get_placement(self, x, y):
+        for i,frame in enumerate(self.gui.controller_frames):
+            frame_corner=(frame.winfo_rootx(),frame.winfo_rooty())
+            frame_extent=self.gui.side_frame.grid_bbox(i,2)[2:]
+
+            x_diff=x-frame_corner[0]
+            y_diff=y-frame_corner[1]
+
+            if 0<x_diff<frame_extent[0] and 0<y_diff<frame_extent[1]:
+                col=int(x_diff//(frame_extent[0]/self.gui.n_cols[frame]))
+                row=y_diff//(self.height+self.gui.padding)
+                if len(self.gui.controllers[frame])==0:
+                    placement_idx=0
+                else:
+                    placement_idx=min(len(self.gui.controllers[frame])-1,row*self.gui.n_cols[frame]+col)
+                return frame, placement_idx
+
+        return None,None
 
     # make placable like a regular frame
     def grid(self, *args, **kwargs):
@@ -335,26 +374,6 @@ class Sound_Controller():
 
     def pack(self, *args, **kwargs):
         self.master_frame.pack(*args,**kwargs)
-
-    def __init__(self, root, gui, player, song_path, has_lp=True, is_ambience=False, *args, **kwargs):
-        
-        self.gui=gui
-        self.player=player
-        self.song_path=song_path
-        self.has_lp=has_lp
-        self.is_ambience=is_ambience
-
-        self.disc=None
-        self.busy=True
-
-        self.is_playlist=self.song_path.is_dir()
-
-        self.master_frame=None
-        self.build_ui(root,*args,**kwargs)
-
-        # load song
-        thr = Thread(target=self.load_song,args=(self.song_path,))
-        thr.start()
 
     def destroy(self):
         if self.disc is not None:
@@ -427,7 +446,34 @@ class Sound_Controller():
         self.busy=False
         self._activate_ui()
         self.set_title(self.title.replace(message,""))
-        
+ 
+class Placeholder_Controller():
+    def __init__(self,root,*args,**kwargs):
+        self.is_ambience=None
+        self.build_args=args
+        self.build_kwargs=kwargs
+        self.build_ui(root,*args,**kwargs)
+    # make placable like a regular frame
+    def grid(self, *args, **kwargs):
+        self.master_frame.grid(*args,**kwargs)
+    def place(self, *args, **kwargs):
+        self.master_frame.place(*args,**kwargs)
+    def pack(self, *args, **kwargs):
+        self.master_frame.pack(*args,**kwargs)
+    def build_ui(self,root,*args,**kwargs):
+        self.root=root
+        if len(args)!=0:
+            self.build_args=args
+        if len(kwargs)!=0:
+            self.build_kwargs=kwargs
+        self.master_frame = ctk.CTkFrame(self.root,*self.build_args,**self.build_kwargs)
+        return
+    def toggle_type(self):
+        return
+    def destroy(self):
+        self.master_frame.destroy()
+
+
 class Master_Controller(ctk.CTkFrame):
     img_size=50
     hw_ratio=1/3.2
@@ -537,9 +583,6 @@ class GUI:
     logo_width=160
     logo_hw_ratio=7/16
     logo_height=logo_hw_ratio*logo_width
-
-    #max_controllers=20
-    n_music_cols=1
     
     def __init__(self, root, music_dir, autoset_tags_from_folders=False):
         root.title('Sound Layer')
@@ -583,6 +626,7 @@ class GUI:
         self.master_controller.grid(row=0,column=0,sticky="e")
 
         self.controller_frames=[]
+        self.n_cols={}
         controller_frame_titles=["MUSIC","AMBIENCE"]
         self.side_frame.columnconfigure(0,weight=1)
         self.side_frame.columnconfigure(1,weight=0,minsize=1.2*Sound_Controller.default_width+2*self.padding)
@@ -594,6 +638,7 @@ class GUI:
             fr.columnconfigure(0,weight=1,uniform="equal")
             fr.grid(row=2,column=i,sticky="nsew",pady=(self.padding/2,0),padx=(0,self.padding/2))
             self.controller_frames.append(fr)
+            self.n_cols.update({fr:1})
         
             fr_title = ctk.CTkLabel(self.side_frame,text=controller_frame_titles[i],font=("Helvetica",20),text_color=fr.cget("border_color"))
             fr_title.grid(row=1,column=i,sticky="nw",padx=1.5*self.padding,pady=(self.padding/2,0)) # use large columnspan to always center even when col-num changes
@@ -634,11 +679,11 @@ class GUI:
             self.master_controller.grid_configure(sticky="e")
 
         # adjust number of music columns dynamically
-        prev_cols=self.n_music_cols
-        self.n_music_cols=max(1,int(np.floor((self.music_frame.winfo_width()-self.padding)/(Sound_Controller.default_width+self.padding+10))))
-        if prev_cols!=self.n_music_cols:
-            for i in range(max(prev_cols,self.n_music_cols)):
-                self.music_frame.columnconfigure(i,weight=1 if i<self.n_music_cols else 0,uniform="equal" if i<self.n_music_cols else "empty")
+        prev_cols=self.n_cols[self.music_frame]
+        self.n_cols[self.music_frame]=max(1,int(np.floor((self.music_frame.winfo_width()-self.padding)/(Sound_Controller.default_width+self.padding+10))))
+        if prev_cols!=self.n_cols[self.music_frame]:
+            for i in range(max(prev_cols,self.n_cols[self.music_frame])):
+                self.music_frame.columnconfigure(i,weight=1 if i<self.n_cols[self.music_frame] else 0,uniform="equal" if i<self.n_cols[self.music_frame] else "empty")
             for sc in self.controllers[self.music_frame]: # re-position all controllers in the music frame
                 self.update_controller_location(sc)
         # refit title also when no cols were changed
@@ -648,20 +693,21 @@ class GUI:
     # put a controller in the given frame while keeping the internal bookkeeping intact
     # (ensures controller uniqueness, so putting a controller already tracked 
     #  by the internal lists will simply move it and not create a copy!)
-    def put_controller(self, sc, frame):
+    def put_controller(self, sc, frame, idx=-1):
         # is this controller assigned to a different frame and placed in that corresponding list? -> remove it first
-        if sc.root!=frame and sc.root in self.controllers and sc in self.controllers[sc.root]:
-            self.remove_controller(sc)
-
-        if sc not in self.controllers[frame]:
-            self.controllers[frame].append(sc)
-
-        self.update_controller_location(sc)
+        if idx==-1: # put at end
+            idx=len(self.controllers[frame])
+        if len(self.controllers[frame]) <= idx or self.controllers[frame][idx]!=sc:
+            self.remove_controller(sc) # ensure uniqueness (will pass if sc is not placed anywhere)
+            self.controllers[frame].insert(idx,sc)
+            for sc_i in self.controllers[frame][idx:]:
+                self.update_controller_location(sc_i)
+        
         # enfore correct type for corresponding column-category
         if (frame==self.music_frame and sc.is_ambience) or (frame==self.ambience_frame and not sc.is_ambience):
             sc.toggle_type()
 
-    def remove_controller(self, sc):         
+    def remove_controller(self, sc):        
         # can only remove a controller that is placed in one of our frames
         if not (sc.root in self.controllers and sc in self.controllers[sc.root]):
             return
@@ -674,6 +720,8 @@ class GUI:
 
         for other_sc in controller_column[pop_idx:]:
             self.update_controller_location(other_sc)
+
+        return pop_idx
 
     def destroy(self):
         self.player.destroy()  
@@ -703,7 +751,7 @@ class GUI:
             sc.build_ui(frame)
 
         slot_id=self.controllers[frame].index(sc)
-        c_cols=self.n_music_cols if frame==self.music_frame else 1
+        c_cols=self.n_cols[frame]
 
         row=int(slot_id/c_cols) # zero-row reserved for title
         col=slot_id%c_cols
