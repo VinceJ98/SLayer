@@ -81,9 +81,10 @@ class Sound_Controller():
             if self.disc is not None:
                 self.disc.wavering_amplitude=0.0
 
-        next_frame_idx=(self.gui.controller_frames.index(self.root) + 1)%len(self.gui.controller_frames)
-        next_frame=self.gui.controller_frames[next_frame_idx]
-        self.gui.put_controller(self,next_frame)
+        # old code from using the typeswitch-button!
+        #next_frame_idx=(self.gui.controller_frames.index(self.root) + 1)%len(self.gui.controller_frames)
+        #next_frame=self.gui.controller_frames[next_frame_idx]
+        #self.gui.put_controller(self,next_frame)
 
         self.refresh_type_ui(clicked=True)
    
@@ -140,7 +141,7 @@ class Sound_Controller():
             self.master_frame.destroy()
 
         self.root=root
-        self.master_frame = ctk.CTkFrame(self.root,*args,**kwargs, width=self.width,height=self.height)
+        self.master_frame = ctk.CTkFrame(self.root,*args,**kwargs)
 
         #self.grid_propagate(False)
         #self.pack_propagate(False)
@@ -174,7 +175,6 @@ class Sound_Controller():
             self.backward_button=ctk.CTkLabel(self.backward_button_frame, text=None, image=self.backward_image_grey,height=0)
             self.forward_button.bind("<Button-1>", lambda event: self.disc and self.disc.skip_forward())
             self.backward_button.bind("<Button-1>", lambda event: self.disc and self.disc.skip_backward())
-
                 
         # Remove Button
         def remove_slot(event):
@@ -239,9 +239,9 @@ class Sound_Controller():
         else:
             self.sound_title_frame.pack(side=tk.LEFT,expand=True,fill="x")
         self.sound_title.pack(side=tk.TOP,padx=5,pady=(2,0),expand=True)
-        self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
+        #self.type_switch.pack(side=tk.TOP,pady=(3,0),fill="x")
 
-        self.play_button.grid(column=0, row=1,padx=(10,0),pady=(0,5))
+        self.play_button.grid(column=0, row=1,padx=(10,3),pady=(0,5))
         if self.has_lp:
             self.fx_button.grid(column=1, row=1,padx=0,pady=(0,5))
 
@@ -251,8 +251,80 @@ class Sound_Controller():
         self.refresh_type_ui()
         self.set_title(self.song_path.stem)
 
+        for el in [self.master_frame,self.upper_frame,self.sound_title_frame,self.sound_title]:
+            el.bind("<ButtonPress-1>", self._on_drag_start)
+            el.bind("<B1-Motion>", self._on_drag_motion)
+            el.bind("<ButtonRelease-1>", self._on_drag_end)
+
+
         if self.busy:
             self._deactivate_ui()
+
+    def _on_drag_start(self, event):
+        self._dragging = True
+        self.original_frame = self.root
+        self._drag_offset_x = self.master_frame.winfo_rootx()-event.x_root
+        self._drag_offset_y = self.master_frame.winfo_rooty()-event.y_root-57 # will jump without this offset, I don't know why...
+        self.gui.remove_controller(self)
+
+        def replace():
+            prev_dims=(self.master_frame.winfo_width(),self.master_frame.winfo_height())
+            self.master_frame.grid_forget()
+            self.build_ui(self.gui.root)
+            self.master_frame.grid_propagate(False)
+            self.master_frame.configure(width=prev_dims[0],height=prev_dims[1])
+            self.master_frame.place(x=event.x_root+self._drag_offset_x,y=event.y_root+self._drag_offset_y)
+            self.gui.root.update_idletasks()
+            self.master_frame.lift()
+        self.root.after_idle(lambda: replace())
+
+    def _on_drag_motion(self, event):
+        """Move the frame during drag."""
+        if not self._dragging:
+            return
+
+        # Calculate movement
+        x = event.x_root + self._drag_offset_x
+        y = event.y_root + self._drag_offset_y
+
+        # Update window position
+        self.master_frame.place(x=x,y=y)
+        #self.root.geometry(f"+{x}+{y}")
+
+        # Update drag start point
+        self._drag_start_x = event.x_root
+        self._drag_start_y = event.y_root
+
+    def _on_drag_end(self, event):
+        """End dragging and reattach to new parent frame."""
+        self._dragging = False
+        mouse_coord=(event.x_root,event.y_root)
+        
+        for i,cframe in enumerate(self.gui.controller_frames):
+            cframe_corner=(cframe.winfo_rootx(),cframe.winfo_rooty())
+            cframe_extent=self.gui.side_frame.grid_bbox(i,2)[2:]
+            if cframe_corner[0]<mouse_coord[0] and mouse_coord[0]<cframe_corner[0]+cframe_extent[0]\
+            and cframe_corner[1]<mouse_coord[1] and mouse_coord[1]<cframe_corner[1]+cframe_extent[1]:
+                self.gui.put_controller(self,cframe)
+                return
+        # put back into old frame if we didn't drag into a valid place
+        self.gui.put_controller(self,self.original_frame)
+
+    def find_target_frame(self, x, y):
+        """Find the frame under the cursor at (x, y)."""
+        # Get the widget at the cursor position
+        widget = self.master_frame.winfo_containing(x, y)
+        if widget is None:
+            return None
+
+        # Traverse up the hierarchy to find a frame that is a DraggableFrame
+        while widget:
+            if isinstance(widget, ctk.CTkFrame):
+                return widget
+            widget = widget.master
+
+        # If no DraggableFrame found, return the root window
+        return self.master
 
     # make placable like a regular frame
     def grid(self, *args, **kwargs):
@@ -287,8 +359,8 @@ class Sound_Controller():
     def destroy(self):
         if self.disc is not None:
             self.player.remove(self.disc)
-        self.master_frame.destroy()
         self.gui.remove_controller(self)
+        self.master_frame.destroy()
 
     def _activate_ui(self):
         if self.is_playlist:
@@ -580,17 +652,22 @@ class GUI:
         # is this controller assigned to a different frame and placed in that corresponding list? -> remove it first
         if sc.root!=frame and sc.root in self.controllers and sc in self.controllers[sc.root]:
             self.remove_controller(sc)
-        
+
         if sc not in self.controllers[frame]:
             self.controllers[frame].append(sc)
 
         self.update_controller_location(sc)
+        # enfore correct type for corresponding column-category
+        if (frame==self.music_frame and sc.is_ambience) or (frame==self.ambience_frame and not sc.is_ambience):
+            sc.toggle_type()
 
     def remove_controller(self, sc):         
         # can only remove a controller that is placed in one of our frames
         if not (sc.root in self.controllers and sc in self.controllers[sc.root]):
             return
+        sc.master_frame.grid_forget()
 
+        # remove from internal bookkeeping
         controller_column=self.controllers[sc.root]
         pop_idx=controller_column.index(sc)
         controller_column.pop(pop_idx)
@@ -608,7 +685,7 @@ class GUI:
         controller_column=None
         # Find the controller in the internal lists
         # search in the current UI-assigned column first
-        if sc in self.controllers[sc.root]:
+        if sc.root in self.controllers and sc in self.controllers[sc.root]:
             frame=sc.root
             controller_column=self.controllers[sc.root]
         # search other columns
