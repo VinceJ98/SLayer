@@ -317,10 +317,11 @@ class Sound_Controller():
             # Bind to the global window so motions are detected anywhere in the window, 
             # even if the cursor shortly leaves the element
             self.gui.root.bind("<Motion>", self._on_drag_motion)
-            self.gui.root.bind("<ButtonRelease-1>", self._on_drag_end)
+            self.gui.root.bind("<ButtonRelease-1>", self._on_drag_end)f
             self.gui.root.bind("<Escape>",self._on_drag_end)
             self.frame.grid_propagate(False)
             self.frame.configure(width=prev_dims[0],height=prev_dims[1])
+            self.fit_title()
             self.frame.place(x=event.x_root+self._drag_offset_x,y=event.y_root+self._drag_offset_y)
             self.frame.lift()
             
@@ -503,31 +504,26 @@ class Master_Controller(ctk.CTkFrame):
     width=default_width * scale
     height=default_width*hw_ratio * scale
 
-
-    controllers={} # dict that matches a given frame to all controllers associated with it
-    all_controllers = property(
-            fget=lambda self: [c for c_category in self.controllers.values() for c in c_category]
-        ) # shorthand for flattening the internal category-sorting of controllers
-
     ## Play Button
     def pause_play(self,event):
-        for slot in self.GUI.all_controllers:
-            if interpret_state(slot.disc)["main"] in ("playing","starting"):
-                slot.toggle()
+        for controller_frame in self.GUI.controllers.keys():
+            for slot in self.GUI.controllers[controller_frame]:
+                if interpret_state(slot.disc)["main"] in ("playing","starting"):
+                    slot.toggle()
             
     ## FX Button
     def toggle_lp(self,event):
-        for slot in self.GUI.all_controllers:
+        for slot in self.GUI.controllers[self.GUI.ambience_frame]:
             if slot.is_ambience and slot.disc is not None:
                 slot.toggle_lp()
 
     def disable_lp(self,event):
-        for slot in self.GUI.all_controllers:
+        for slot in self.GUI.controllers[self.GUI.ambience_frame]:
             if interpret_state(slot.disc)["lp"] in ("active", "activating"):
                 slot.toggle_lp()
 
     def enable_lp(self,event):
-        for slot in self.GUI.all_controllers:
+        for slot in self.GUI.controllers[self.GUI.ambience_frame]:
             if interpret_state(slot.disc)["lp"] in ("inactive","deactivating"):
                 slot.toggle_lp()
 
