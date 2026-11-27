@@ -317,11 +317,10 @@ class Sound_Controller():
             # Bind to the global window so motions are detected anywhere in the window, 
             # even if the cursor shortly leaves the element
             self.gui.root.bind("<Motion>", self._on_drag_motion)
-            self.gui.root.bind("<ButtonRelease-1>", self._on_drag_end)f
+            self.gui.root.bind("<ButtonRelease-1>", self._on_drag_end)
             self.gui.root.bind("<Escape>",self._on_drag_end)
             self.frame.grid_propagate(False)
             self.frame.configure(width=prev_dims[0],height=prev_dims[1])
-            self.fit_title()
             self.frame.place(x=event.x_root+self._drag_offset_x,y=event.y_root+self._drag_offset_y)
             self.frame.lift()
             
