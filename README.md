@@ -23,4 +23,4 @@ Smooth playback and dynamic effects are hard to combine with live-streaming, so 
 
 This project is still a work-in-progress and I am no professional developer, so if you encounter any problems, spot a bug or just want to give feedback feel free to open an issue or pull-request!
 
-If you like this tool and want to help me make more things you can [buy me a coffee here :\)](https://ko-fi.com/vincej)!
+If you like this tool and want to help me make more things you can [buy me a coffee here](https://ko-fi.com/vincej) :)!
