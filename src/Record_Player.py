@@ -3,7 +3,7 @@ import numpy as np
 import librosa as lbr
 from threading import Thread
 import multiprocessing as mp
-import subprocess
+import subprocess,shutil
 import pathlib as pl
 
 import pyaudio
@@ -571,7 +571,7 @@ def get_current_sound_device():
         except:
             return None
             
-    elif os_type == "win32":
+    elif os_type.startswith("win"):
         try:
             # Simplified Windows probe
             output = subprocess.check_output(

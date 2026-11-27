@@ -7,6 +7,10 @@
 
 
 import os,sys,random,time
+# required call to enable --one-dir pyinstaller packaging on Windows
+if __name__ == '__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
 import argparse
 import numpy as np
 from threading import Thread
@@ -821,10 +825,9 @@ class FolderSelector:
         # (suspected cause of crashes at startup)
         init_helper_song = Song(os.path.join(resource_folder,"init_helper.mp3"))
 
-        # add icon for cases that are not a macos app-bundle
-        if not getattr(sys, "frozen", False) or sys.platform == "win32":
-            window_icon = ImageTk.PhotoImage(Image.open(os.path.join(resource_folder,"icon.png")))
-            self.root.iconphoto(False, window_icon)
+        # set window icon
+        window_icon = ImageTk.PhotoImage(Image.open(os.path.join(resource_folder,"icon.png")))
+        self.root.iconphoto(False, window_icon)
 
         # if given, immediately laod given path without file-selection dialogue
         if skip_and_use_path is not None:
