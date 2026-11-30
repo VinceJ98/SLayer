@@ -170,12 +170,12 @@ class Sound_Controller():
 
     def set_title(self,title):
         self.title=title
-        self.frame.after(0,lambda:self.fit_title())
+        self.root.after_idle(lambda: self.fit_title())
 
     def fit_title(self):
+        self.sound_title_frame.update_idletasks()
         display_title=self.title
         title_width=self.title_font.measure(display_title)
-
         available_width = self.sound_title_frame.winfo_width()-2*5
         # try cutting playlist title first if theres not enough space
         if title_width>available_width and self.is_playlist and len(display_title.split(" - "))>1: 
@@ -314,7 +314,7 @@ class Sound_Controller():
         for el in self.draggable_elements:
             el.bind("<ButtonPress-1>", self._on_drag_start)
 
-        self.root.after(0,lambda: self.fit_title())
+        self.fit_title()
 
     def _on_drag_start(self, event):
         # failsafe if something went wrong and the previous drag wasnt properly ended
@@ -816,115 +816,71 @@ class GUI:
         self.root.after(duration, error_label.destroy)
 
 
-class FolderSelector:
-    recent_folder_log="folders.log"
-    outer_padding=30
-    def __init__(self,root,select_cmd,skip_and_use_path=None):
-        root.title('SLayer - Folder Selection')
-        self.root=root
-        self.select_cmd=select_cmd
 
-        # load one mp3 here to initialize all libraries in the background 
-        # (suspected cause of crashes at startup)
-        init_helper_song = Song(os.path.join(resource_folder,"init_helper.mp3"))
-
-        # set window icon
-        window_icon = ImageTk.PhotoImage(Image.open(os.path.join(resource_folder,"icon.png")))
-        self.root.iconphoto(False, window_icon)
-
-        # if given, immediately laod given path without file-selection dialogue
-        if skip_and_use_path is not None:
-            self.root.after_idle(lambda: self.select_cmd(skip_and_use_path))
-            self.root.mainloop()
-            return
-
-        # Set window size
-        window_width = 250
-        window_height = 200
-
-        # Get screen dimensions
-        screen_width = self.root.winfo_screenwidth()
-        screen_height = self.root.winfo_screenheight()
-
-        # Calculate center position
-        x = int((screen_width / 2) - (window_width / 2))
-        y = int((screen_height / 2) - (3*window_height / 2))
-
-        # Set the geometry of the window
-        self.root.geometry(f"{window_width}x{window_height}+{x}+{y}")
-
-        """
-        self.recent_folders=[]
-        if not os.path.exists(self.recent_folder_log):
-            with open(self.recent_folder_log,"w") as f:
-                pass
-        else:
-            with open(self.recent_folder_log,"r") as f:
-                self.recent_folders=f.readlines()
-        """
-        self.frame = ctk.CTkFrame(root,fg_color="transparent")
-        self.frame.pack(expand=True)
-
-        self.pretitle=ctk.CTkLabel(self.frame,text="Welcome to", font=("Arial", 14))
-        self.title=ctk.CTkLabel(self.frame,text="SOUND LAYER", font=("Arial Black", 16,"bold"))
-        self.folder_text = ctk.CTkLabel(self.frame, text="Select a folder\nwith mp3-files to load")
-        self.folder_button = ctk.CTkButton(self.frame, text="Open Folder", command=self.select_folder)
-        self.pretitle.pack(padx=self.outer_padding,pady=(self.outer_padding,0))
-        self.title.pack(padx=self.outer_padding,pady=(0,5))
-        self.folder_text.pack(padx=self.outer_padding,pady=(5,5))
-        self.folder_button.pack(padx=self.outer_padding,pady=(5,self.outer_padding))
-
-        """
-        if False and self.recent_folders:
-            self.recent_folders_frame=ctk.CTkFrame(root)
-            for el in self.recent_folders:
-                btn=ctk.CTkButton(self.recent_folders_frame,text=el,command=lambda:self.set_selected_folder(el))
-                btn.pack(padx=5,pady=5)
-            self.recent_folders_frame.pack(padx=5,pady=(5,10))
-        """
-
-        # show on top of other windows
-        self.root.lift()
-        self.root.focus_force()
-
-        self.selected_folder=None
-        root.mainloop()
-    """
-    def set_selected_folder(self,folder):
-        self.selected_folder=folder
-        self.root.destroy()
-    """
-
-    def select_folder(self):
-        folder_path=tk.filedialog.askdirectory(parent=self.root,initialdir=os.getcwd())
-        if not folder_path:
-            return None
-        
-        folder_path = pl.Path(folder_path)
-
-        """
-        # remember selected folder
-        if folder_path in self.recent_folders:
-            self.recent_folders.pop(folder_path)
-        self.recent_folders.insert(0,folder_path)
-        with open(self.recent_folder_log,"w") as f: # only ever remember last five
-            for el in self.recent_folders[:5]:
-                f.write(el+"\n")
-        """
-        #self.selected_folder=folder_path
-        self.frame.destroy()
-        self.root.after_idle(lambda: self.select_cmd(folder_path))
-        #self.root.destroy()
 
 if __name__=="__main__":
-    # shortcircuit variant where the path is passed via the cmd-line
+    # Optionally pass the path directly via the cmd-line
     parser = argparse.ArgumentParser()
     parser.add_argument('--path', default=None)
     args = parser.parse_args()
-    path = pl.Path(args.path) if args.path is not None else None
+    ctk.deactivate_automatic_dpi_awareness()
+
+    # load one mp3 here to initialize all libraries in the background 
+    # (suspected cause of crashes at startup)
+    init_helper_song = Song(os.path.join(resource_folder,"init_helper.mp3"))
 
     root = ctk.CTk()
-    FolderSelector(root, select_cmd=lambda folder_path: GUI(root,music_dir=folder_path,autoset_tags_from_folders=False),skip_and_use_path=path)
-    #music_dir=FolderSelector(root).selected_folder
-    #GUI(root,music_dir=music_dir,autoset_tags_from_folders=False)
-    os._exit(0)
+    root.title('SLayer - Folder Selection')
+    # set window icon
+    window_icon = ImageTk.PhotoImage(Image.open(os.path.join(resource_folder,"icon.png")))
+    root.iconphoto(False, window_icon)
+
+    # If a path was suppplied as cmd-arg, immediately laod given path without file-selection dialogue
+    if args.path is not None:
+        root.after_idle(lambda: GUI(root,music_dir=pl.Path(args.path)))
+        root.mainloop()
+        os._exit(os.EX_OK)
+
+    ## File-Selection Dialogue
+    window_width = 250
+    window_height = 200
+    outer_padding=30
+
+    # Get screen dimensions
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+
+    # Calculate center position
+    x = int((screen_width / 2) - (window_width / 2))
+    y = int((screen_height / 2) - (3*window_height / 2))
+
+    # Set the geometry of the window
+    root.geometry(f"{window_width}x{window_height}+{x}+{y}")
+
+    frame = ctk.CTkFrame(root,fg_color="transparent")
+    frame.pack(expand=True)
+
+    def select_folder():
+        folder_path=tk.filedialog.askdirectory(parent=root,initialdir=os.getcwd())
+        if not folder_path:
+            return None
+        frame.destroy()
+        root.after_idle(lambda: GUI(root,music_dir=pl.Path(folder_path)))
+
+    pretitle=ctk.CTkLabel(frame,text="Welcome to", font=("Arial", 14))
+    title=ctk.CTkLabel(frame,text="SOUND LAYER", font=("Arial Black", 16,"bold"))
+    folder_text = ctk.CTkLabel(frame, text="Select a folder\nwith mp3-files to load")
+    folder_button = ctk.CTkButton(frame, text="Open Folder", command=select_folder)
+    pretitle.pack(padx=outer_padding,pady=(outer_padding,0))
+    title.pack(padx=outer_padding,pady=(0,5))
+    folder_text.pack(padx=outer_padding,pady=(5,5))
+    folder_button.pack(padx=outer_padding,pady=(5,outer_padding))
+
+    # show on top of other windows
+    root.lift()
+    root.focus_force()
+
+    selected_folder=None
+    root.mainloop()
+
+    os._exit(os.EX_OK)
