@@ -170,10 +170,10 @@ class Sound_Controller():
 
     def set_title(self,title):
         self.title=title
+        self.sound_title_frame.update_idletasks()
         self.root.after_idle(lambda: self.fit_title())
 
     def fit_title(self):
-        self.sound_title_frame.update_idletasks()
         display_title=self.title
         title_width=self.title_font.measure(display_title)
         available_width = self.sound_title_frame.winfo_width()-2*5
@@ -314,7 +314,8 @@ class Sound_Controller():
         for el in self.draggable_elements:
             el.bind("<ButtonPress-1>", self._on_drag_start)
 
-        self.fit_title()
+        # Check if we need to shorten the title on resizing
+        self.sound_title_frame.bind("<Configure>",lambda event: self.fit_title())
 
     def _on_drag_start(self, event):
         # failsafe if something went wrong and the previous drag wasnt properly ended
@@ -343,7 +344,6 @@ class Sound_Controller():
             self.frame.configure(width=prev_dims[0],height=prev_dims[1])
             self.frame.place(x=event.x_root+self._drag_offset_x,y=event.y_root+self._drag_offset_y)
             self.frame.lift()
-            
             #self.frame.bind("<ButtonRelease-1>", self._on_drag_end)
         self.root.after_idle(lambda: replace())
 
@@ -707,9 +707,6 @@ class GUI:
                 self.music_frame.columnconfigure(i,weight=1 if i<self.n_cols[self.music_frame] else 0,uniform="equal" if i<self.n_cols[self.music_frame] else "empty")
             for sc in self.controllers[self.music_frame]: # re-position all controllers in the music frame
                 self.update_controller_location(sc)
-        # refit title also when no cols were changed
-        for sc in self.controllers[self.music_frame]:
-            sc.fit_title()
 
     # put a controller in the given frame while keeping the internal bookkeeping intact
     # (ensures controller uniqueness, so putting a controller already tracked 
