@@ -1,7 +1,7 @@
 import time,os,sys
 import numpy as np
 import librosa as lbr
-from threading import Thread
+import threading as thr
 import multiprocessing as mp
 import subprocess,shutil
 import pathlib as pl
@@ -75,7 +75,7 @@ class Buffered_Stream:
         if self.buffer_it>=self.block_length:
             self.buffer_it=0
             self.buffer=self.next_buffer
-            Thread(target=self.load_next).start()
+            thr.Thread(target=self.load_next,daemon=True).start()
         return ret.T # switch so channel-dim is last
 
 
@@ -148,10 +148,10 @@ class Song:
             print("Failed to read basic data from {} - File may be corrupted or unreadable.)".format(self.song_path))
             raise e
 
-        thr = Thread(target=load_task,args=(self,))
-        thr.start()
+        loading_thread = thr.Thread(target=load_task,args=(self,))
+        loading_thread.start()
         if blocking:
-            thr.join()
+            loading_thread.join()
 
     def unload(self,fadeout_time=2,blocking=False, callback=lambda: None):
         if self.stream is None:
@@ -171,10 +171,10 @@ class Song:
 
             callback()
 
-        thr = Thread(target=unload_task,args=(self,fadeout_time,callback))
-        thr.start()
+        unloading_thread = thr.Thread(target=unload_task,args=(self,fadeout_time,callback))
+        unloading_thread.start()
         if blocking:
-            thr.join()
+            unloading_thread.join()
 
     def play(self,fade_time=2):
         if not self.stream is None:
@@ -405,21 +405,21 @@ class Record_Player:
         self.sounds=[]
 
         self.data_queue = mp.Queue()
-        self.stop_stream_event = mp.Event()
+        self.kill_stream_flag = mp.Event()
 
-        self.stop_feeder = False
-        self.feeder_thread = Thread(target=self._feeder_thread, daemon=True)
+        self.kill_feeder_flag = thr.Event()
+        self.feeder_thread = thr.Thread(target=self._feeder_thread, daemon=True)
         self.feeder_thread.start()
 
         #self.stop_monitor = False
-        #self.device_monitor_thread = Thread(target=self._device_switch_monitor_thread, daemon=True)
+        #self.device_monitor_thread = thr.Thread(target=self._device_switch_monitor_thread, daemon=True)
         #self.device_monitor_thread.start()
 
         self._launch_audiostream()
 
     def destroy(self):
-        self.stop_stream_event.set()
-        self.stop_feeder = True
+        self.kill_stream_flag.set()
+        self.kill_feeder_flag.set()
         #self.stop_monitor = True
 
     def add(self,sound):
@@ -445,7 +445,7 @@ class Record_Player:
     def reinint_stream(self,audio_device_idx=None):
         if audio_device_idx==self.current_audio_device_idx:
             pass
-        self.stop_stream_event.set() 
+        self.kill_stream_flag.set() 
         if self.stream_process:
             self.stream_process.terminate() # is this necessary or even bad?
             self.stream_process.join()
@@ -465,11 +465,11 @@ class Record_Player:
 
     def _launch_audiostream(self,audio_device_idx=None):
         """Starts the heavy-lifting playback process."""
-        self.stop_stream_event.clear()
+        self.kill_stream_flag.clear()
         self.current_audio_device_idx=audio_device_idx
         self.stream_process = mp.Process(
             target=_stream_worker, 
-            args=(self.data_queue, self.stop_stream_event, audio_device_idx), 
+            args=(self.data_queue, self.kill_stream_flag, audio_device_idx), 
             daemon=True
         )
         self.stream_process.start()
@@ -485,7 +485,7 @@ class Record_Player:
         return data
 
     def _feeder_thread(self):
-        while not self.stop_feeder:
+        while not self.kill_feeder_flag.is_set():
             if self.data_queue.empty():
                 self.data_queue.put(self._get_next_audio_chunk())
             else:
