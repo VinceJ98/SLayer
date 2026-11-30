@@ -13,7 +13,7 @@ if __name__ == '__main__':
     multiprocessing.freeze_support()
 import argparse
 import numpy as np
-from threading import Thread
+imprt threading as thr
 from PIL import Image, ImageTk
 import tkinter as tk
 import customtkinter as ctk
@@ -77,8 +77,9 @@ class Sound_Controller():
         self.build_ui(root,*args,**kwargs)
 
         # load song
-        thr = Thread(target=self.load_song,args=(self.song_path,))
-        thr.start()
+        self.kill_flag = thr.Event()
+        self.loading_thread = thr.Thread(target=self.load_song,args=(self.song_path,))
+        self.loading_thread.start()
 
 
     ## Play Button
@@ -410,6 +411,7 @@ class Sound_Controller():
         self.frame.pack(*args,**kwargs)
 
     def destroy(self):
+        self.kill_flag.set()
         if self.disc is not None:
             self.player.remove(self.disc)
         self.gui.remove_controller(self)
@@ -435,9 +437,16 @@ class Sound_Controller():
                 paths=get_mp3s_in_dir(path, return_subdirs=False)
                 # random shuffling
                 random.shuffle(paths)
-                # load the first file in memory and save the other paths for later
+                # create Songs step-wise so we can listen for stop-even in between 
+                # (critical bc. Song-init. also handles creation of lp-Version that should not be interrupted)
+                songs=[]
+                for path in paths:
+                    songs.append(Song(path,has_lp=self.has_lp,blocking_load=True,lp_dir=self.gui.lp_dir))
+                    if self.kill_flag.is_set():
+                        return
+
                 self.disc=Record_Disc(
-                            songs=[Song(path,has_lp=self.has_lp,blocking_load=True,lp_dir=self.gui.lp_dir) for path in paths],
+                            songs=songs,
                             fade_times=fade_times_default,
                             #songchange_callback=lambda new_song: print(new_song.song_path)
                             songchange_callback=lambda new_song: self.set_title(self.song_path.stem + " - " + new_song.song_path.stem) if not self.custom_title_set else None
@@ -583,11 +592,11 @@ class Master_Controller(ctk.CTkFrame):
         self.device_selector=ctk.CTkComboBox(self.output_panel,values=[],command=device_selected,justify='center',state="readonly")
         # override open-dropdown function to hook in the updater thread
         self.org_fct=self.device_selector._open_dropdown_menu
-        self.device_selector._open_dropdown_menu=lambda *args,**kwargs: (Thread(target=lambda: update_device_list()).start(), self.org_fct(*args,**kwargs))
+        self.device_selector._open_dropdown_menu=lambda *args,**kwargs: (thr.Thread(target=lambda: update_device_list(),daemon=True).start(), self.org_fct(*args,**kwargs))
         self.device_dict={}
         self.device_selector.set("Default Device")
         self.device_selector.grid(column=0,row=1,columnspan=2,pady=(4,0))
-        Thread(target=lambda: update_device_list()).start()
+        thr.Thread(target=lambda: update_device_list(),daemon=True).start()
 
 class GUI:
     padding=15
@@ -738,8 +747,8 @@ class GUI:
         return pop_idx
 
     def destroy(self):
-        self.player.destroy()  
         self.root.destroy()
+        self.player.destroy()  
              
     # update a controllers location according to its position in the internal list
     def update_controller_location(self,sc):
