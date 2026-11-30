@@ -913,6 +913,7 @@ if __name__=="__main__":
     parser.add_argument('--path', default=None)
     args = parser.parse_args()
     path = pl.Path(args.path) if args.path is not None else None
+    ctk.deactivate_automatic_dpi_awareness()
 
     root = ctk.CTk()
     FolderSelector(root, select_cmd=lambda folder_path: GUI(root,music_dir=folder_path,autoset_tags_from_folders=False),skip_and_use_path=path)
