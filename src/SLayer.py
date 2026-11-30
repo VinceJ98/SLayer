@@ -118,9 +118,10 @@ class Sound_Controller():
         #next_frame=self.gui.controller_frames[next_frame_idx]
         #self.gui.put_controller(self,next_frame)
 
-        self.refresh_type_ui(clicked=True)
+        self.refresh_ui()
    
-    def refresh_type_ui(self,clicked=False):
+    def refresh_ui(self):
+        # set icon-set depending on the sound-type
         if self.is_ambience:
             self.play_image = self.play_image_black
             self.pause_image = self.pause_image_green
@@ -136,15 +137,35 @@ class Sound_Controller():
                                   button_hover_color=music_colors[1],
                                   progress_color=music_colors)
 
-        #self.type_switch.configure(text="Ambience" if self.is_ambience else "Music",text_color=ambience_colors[clicked] if self.is_ambience else music_colors[clicked])
-
-        # switch icons if we are currently showing colored variants
-        if not self.busy and self.disc is not None:
-            if not interpret_state(self.disc)["main"] in ("pausing","paused"):
+        # update icons and button-state to match the current player settings
+        if not self.busy and self.disc is not None: # set activated UI
+            # play-button
+            if interpret_state(self.disc)["main"] in ("pausing","paused"):
+                self.play_button.configure(image=self.play_image)
+            else:
                 self.play_button.configure(image=self.pause_image)
-            if self.disc.has_lp:
-                if interpret_state(self.disc)["lp"] not in ("inactive","deactivating"):
-                    self.fx_button.configure(image=self.fx_image)
+            # fx-button
+            if self.disc.has_lp and interpret_state(self.disc)["lp"] not in ("inactive","deactivating"):
+                self.fx_button.configure(image=self.fx_image)
+            else:
+                self.fx_button.configure(image=self.noFx_image)
+            # remove-button
+            self.remove_button.configure(image=self.remove_image)
+            # slider
+            self.slider.configure(state="normal")
+            self.slider.set(self.disc.volume/2)
+            # playlist-controls
+            if self.is_playlist:
+                self.forward_button.configure(image=self.forward_image_black)
+                self.backward_button.configure(image=self.backward_image_black)
+        else: # set deactivated UI
+            if self.is_playlist:
+                self.forward_button.configure(image=self.forward_image_grey)
+                self.backward_button.configure(image=self.backward_image_grey)
+            self.play_button.configure(image=self.play_disabled_image)
+            self.fx_button.configure(image=self.fx_disabled_image)
+            self.remove_button.configure(image=self.remove_disabled_image)
+            self.slider.configure(state="disabled")
 
     def set_title(self,title):
         self.title=title
@@ -229,7 +250,6 @@ class Sound_Controller():
             if not self.busy and not self.disc is None:
                 self.disc.volume=2*float(event) # make slider range from 0 to 2 (so that middle is default)
         self.slider = ctk.CTkSlider(self.frame,from_=0,to=1,orientation='horizontal',progress_color=ambience_colors if self.is_ambience else music_colors,command=slider_changed)
-        self.slider.set(0.5)
 
         # FX Button
         if self.has_lp:
@@ -286,17 +306,12 @@ class Sound_Controller():
         self.slider.grid(column=2,row=1,padx=0,pady=(0,5),sticky="we")
         self.remove_button.grid(column=3, row=1,padx=(0,10),pady=(0,5))
                          
-        self.refresh_type_ui()
+        self.refresh_ui()
         
-        # Elements that clicked on can start a dragging event
+        # Elements that when clicked on can start a dragging event
         self.draggable_elements=[self.frame,self.upper_frame,self.sound_title_frame,self.sound_title]
         for el in self.draggable_elements:
             el.bind("<ButtonPress-1>", self._on_drag_start)
-
-        if self.busy:
-            self._deactivate_ui()
-        else:
-            self._activate_ui()
 
         self.root.after(0,lambda: self.fit_title())
 
@@ -308,8 +323,8 @@ class Sound_Controller():
 
         self._dragging = True
         self.original_frame = self.root
-        self._drag_offset_x = self.frame.winfo_rootx()-event.x_root
-        self._drag_offset_y = self.frame.winfo_rooty()-event.y_root-57 # will jump without this offset, I don't know why...
+        self._drag_offset_x = self.frame.winfo_rootx()-event.x_root-self.gui.root.winfo_rootx()
+        self._drag_offset_y = self.frame.winfo_rooty()-event.y_root-self.gui.root.winfo_rooty()
         prev_dims=(self.frame.winfo_width(),self.frame.winfo_height())
         self.original_idx=self.gui.remove_controller(self)
         self.drag_placeholder = Placeholder_Controller(self.root,border_width=2,width=prev_dims[0],height=prev_dims[1]-10)
@@ -400,31 +415,10 @@ class Sound_Controller():
         self.gui.remove_controller(self)
         self.frame.destroy()
 
-    def _activate_ui(self):
-        if self.is_playlist:
-            self.forward_button.configure(image=self.forward_image_black)
-            self.backward_button.configure(image=self.backward_image_black)
-        self.play_button.configure(image=self.play_image)
-        if self.disc.has_lp:
-            self.fx_button.configure(image=self.noFx_image)
-        self.remove_button.configure(image=self.remove_image)
-        self.slider.configure(state="normal")
-        self.slider.set(0.5)
-
-    def _deactivate_ui(self):
-        if self.is_playlist:
-            self.forward_button.configure(image=self.forward_image_grey)
-            self.backward_button.configure(image=self.backward_image_grey)
-        self.play_button.configure(image=self.play_disabled_image)
-        self.fx_button.configure(image=self.fx_disabled_image)
-        self.remove_button.configure(image=self.remove_disabled_image)
-        self.slider.configure(state="disabled")
-        self.slider.set(0.5)
-
     def load_song(self, path):
         # deactivate UI
         self.busy=True
-        self._deactivate_ui()
+        self.refresh_ui()
 
         message=" (Loading...)"
         self.set_title(self.title+message)
@@ -459,11 +453,11 @@ class Sound_Controller():
             return
 
         # activate UI
-        self.disc.volume=float(0.5)
+        self.disc.volume=1.0
         self.disc.wavering_amplitude=self.use_wavering_amplitude if self.is_ambience else 0.0
 
         self.busy=False
-        self._activate_ui()
+        self.refresh_ui()
         self.set_title(self.title.replace(message,""))
  
 class Placeholder_Controller():
