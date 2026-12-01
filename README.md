@@ -6,11 +6,11 @@ Whether you are running a TTRPG game with your friends and juggling a bunch of Y
 
 ### Current Features
 - Dynamic playback and mixing for an unlimited number of MP3 files
-- Smooth blending on play/pause and transitions so you never have a sharp cut that takes you out of the moment
-- Intuitive controls and drag'n'drop support for every sound playing to quickly see what's going on and organize on the fly
+- Smooth blending on all effects and transitions so you never have a sharp cut that takes you out of the moment
+- Intuitive controls and drag'n'drop support to quickly see what's going on and organize on the fly
 - Play an entire folder of files like a shuffled playlist with automatic transitions (double-click a folder in the list to use this feature)
 - Built-in low-pass filter effect to make things sound like they're coming from outdoors or just make them blend in with background (particularly cool for weather effects like rain and thunder! Activate by clicking the FX-button)
-- Automatic volume adjustment that dynamically balances many sounds at the same time so it never feels overwhelming - all happening in the background with no need to do anything!
+- Dynamic balancing for all ambience sounds (right column) so it never feels overwhelming - all happening automatically in the background!
 
 #### Standalone executables are available for Windows and MacOS [in the latest release](https://github.com/VinceJ98/SLayer/releases)!
 Filesizes are somewhat large for a project as simple as this since the self-contained version needs to be bundled with it’s own interpreter and all libraries (I am yet to find a better way to distribute). In the end, it’s only a fairly small Python program, so you can of course always download the raw code and run it directly without any overhead if you are a little coding-savy :)
