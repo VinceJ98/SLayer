@@ -6,3 +6,4 @@ Music Starter Pack/**
 **/__pycache__/
 src/dist/**
 src/build/**
+dev/**
